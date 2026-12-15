@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { record } from '../api';
-import { fallSeconds, nextNoun, type RainSpeed } from '../activities/genderNouns';
+import { api, type LevelState } from '../api';
+import { RAIN_LEVELS, nextNoun, nounsForRainLevel, rainFallSeconds, rainLevel } from '../activities/genderNouns';
 import { CaseToggle, Say, TopBar, caseOf } from '../components';
 import { definite, indefinite, isException, withArticle, type Gender as G, type Noun } from '../content/gender';
 import { preloadSpeech, speak, speakSequence } from '../speech';
@@ -11,17 +11,36 @@ type Phase = 'menu' | 'falling' | 'right' | 'wrong' | 'missed' | 'over';
 
 const sayKey = (childId: number) => `ll-rain-say-${childId}`;
 
-const bestKey = (childId: number, speed: RainSpeed, indef: boolean) =>
-  `ll-rain-best-${childId}-${speed}-${indef ? 'um' : 'o'}`;
+/** Best score per child, per level; levels that let the child pick O/A or UM/UMA are tracked separately. */
+const bestKey = (childId: number, level: number, indef: boolean) =>
+  rainLevel(level).mixedArticles
+    ? `ll-rain-best-${childId}-L${level}`
+    : `ll-rain-best-${childId}-L${level}-${indef ? 'um' : 'o'}`;
+
+const LEVEL_NOTES: Record<number, string> = {
+  1: 'Palavras fáceis, com figura.',
+  2: 'Agora com palavras difíceis!',
+  3: 'O / A e UM / UMA misturados.',
+  4: 'Sem figura: leia a palavra!',
+  5: 'Tudo junto e bem rápido!',
+};
 
 /** "Chuva de Palavras": pick O or A before the falling word reaches the ground. */
 export default function WordRain() {
   const child = useChild();
   const [lower, setLower] = useState(false);
+  // Article mode only matters on levels without mixed articles; level 3+ picks it per word.
   const [indef, setIndef] = useState(false);
-  const [speed, setSpeed] = useState<RainSpeed>('slow');
+  // On mount (before the server answers) the first level is the best guess.
+  const [unlocked, setUnlocked] = useState(1);
+  const [levels, setLevels] = useState<LevelState | null>(null);
+  const [selected, setSelected] = useState(1);
+  const [banner, setBanner] = useState<number | null>(null);
+  const [leveledUp, setLeveledUp] = useState<number | null>(null);
   const [phase, setPhase] = useState<Phase>('menu');
   const [noun, setNoun] = useState<Noun | null>(null);
+  // Article type of the word currently falling (fixed per word so the buttons match it).
+  const [wordIndef, setWordIndef] = useState(false);
   const [round, setRound] = useState(0);
   const [score, setScore] = useState(0);
   const [lives, setLives] = useState(LIVES);
@@ -31,63 +50,123 @@ export default function WordRain() {
   const [sayWord, setSayWord] = useState(() => localStorage.getItem(sayKey(child.id)) === '1');
   const queue = useRef<Noun[]>([]);
   const timer = useRef<number>();
+  const bannerTimer = useRef<number>();
 
-  const art = (g: G) => (indef ? indefinite(g) : definite(g));
-  const phrase = (n: Noun) => withArticle(n.word, n.gender, indef);
+  const config = rainLevel(selected);
+  const artFor = (g: G, isIndef: boolean) => (isIndef ? indefinite(g) : definite(g));
+  const art = (g: G) => artFor(g, wordIndef);
+  const phrase = (n: Noun, isIndef: boolean) => withArticle(n.word, n.gender, isIndef);
 
   useEffect(() => {
-    setBest(Number(localStorage.getItem(bestKey(child.id, speed, indef)) ?? 0));
-  }, [child.id, speed, indef]);
+    setBest(Number(localStorage.getItem(bestKey(child.id, selected, indef)) ?? 0));
+    setNewBest(false);
+  }, [child.id, selected, indef]);
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // The server owns level progress; on error the child still plays level 1.
+  useEffect(() => {
+    api
+      .levels(child.id)
+      .then((l) => {
+        const g = l.gender;
+        if (!g) return;
+        setLevels(g);
+        setUnlocked(g.level);
+        setSelected(g.level);
+      })
+      .catch((e) => console.warn('Could not load levels', e));
+  }, [child.id]);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      window.clearTimeout(bannerTimer.current);
+    },
+    [],
+  );
 
   function toggleSayWord(on: boolean) {
     setSayWord(on);
     localStorage.setItem(sayKey(child.id), on ? '1' : '0');
   }
 
+  function chooseLevel(level: number) {
+    if (level > unlocked) return;
+    setSelected(level);
+    setLeveledUp(null);
+    setNewBest(false);
+  }
+
   const drop = useCallback(
-    (prev: Noun | null) => {
-      const [n, rest] = nextNoun(queue.current, prev);
+    (prev: Noun | null, level: number) => {
+      const [n, rest] = nextNoun(queue.current, prev, nounsForRainLevel(level));
       queue.current = rest;
+      // Mixed levels flip a coin per word; otherwise the child's O/A–UM/UMA toggle decides.
+      const isIndef = rainLevel(level).mixedArticles ? Math.random() < 0.5 : indef;
       setNoun(n);
+      setWordIndef(isIndef);
       setRound((r) => r + 1);
       setPhase('falling');
       if (sayWord) speak(n.word);
-      preloadSpeech([withArticle(n.word, n.gender, indef)]);
+      preloadSpeech([withArticle(n.word, n.gender, isIndef)]);
     },
     [indef, sayWord],
   );
 
-  function start() {
+  function start(level: number = selected) {
     window.clearTimeout(timer.current);
     queue.current = [];
+    setLeveledUp(null);
     setScore(0);
     setLives(LIVES);
     setNewBest(false);
     if (!sayWord) speak('Vamos lá!'); // otherwise the first word is spoken right away
-    drop(null);
+    drop(null, level);
+  }
+
+  function playLevel(level: number) {
+    setSelected(level);
+    start(level);
   }
 
   function finishRound(outcome: 'right' | 'wrong' | 'missed') {
     if (!noun) return;
     const n = noun;
-    record({ childId: child.id, activity: 'gender', item: withArticle(n.word, n.gender), correct: outcome === 'right' });
+    const level = selected;
+    api
+      .recordAttempt({
+        childId: child.id,
+        activity: 'gender',
+        item: withArticle(n.word, n.gender), // definite form, as the gender activity always recorded
+        correct: outcome === 'right',
+        level,
+      })
+      .then((r) => {
+        if (!r.level) return;
+        setLevels(r.level);
+        setUnlocked(r.level.level); // must happen first so the new level chip is playable
+        if (!r.level.leveledUp) return;
+        setLeveledUp(r.level.level);
+        setBanner(r.level.level);
+        window.clearTimeout(bannerTimer.current);
+        bannerTimer.current = window.setTimeout(() => setBanner(null), 2500);
+      })
+      .catch((e) => console.warn('Could not record attempt', e));
+
     const nextScore = outcome === 'right' ? score + 1 : score;
     const nextLives = outcome === 'right' ? lives : lives - 1;
     setScore(nextScore);
     setLives(nextLives);
     setPhase(outcome);
 
-    if (outcome === 'right') speak(phrase(n));
-    else speakSequence([isException(n.word, n.gender) ? 'Cuidado! É' : 'É', phrase(n)]);
+    if (outcome === 'right') speak(phrase(n, wordIndef));
+    else speakSequence([isException(n.word, n.gender) ? 'Cuidado! É' : 'É', phrase(n, wordIndef)]);
 
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(
       () => {
         if (nextLives <= 0) {
           if (nextScore > best) {
-            localStorage.setItem(bestKey(child.id, speed, indef), String(nextScore));
+            localStorage.setItem(bestKey(child.id, level, indef), String(nextScore));
             setBest(nextScore);
             setNewBest(true);
             speak('Novo recorde! Parabéns!');
@@ -96,7 +175,7 @@ export default function WordRain() {
           }
           setPhase('over');
         } else {
-          drop(n);
+          drop(n, level);
         }
       },
       outcome === 'right' ? 900 : 1800,
@@ -119,7 +198,7 @@ export default function WordRain() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const duration = fallSeconds(speed, score);
+  const duration = rainFallSeconds(selected, score);
   const resultClass = phase === 'right' ? ' right' : phase === 'wrong' || phase === 'missed' ? ' wrong' : '';
 
   return (
@@ -130,37 +209,67 @@ export default function WordRain() {
         <div className="card center pop-in">
           <div className="rain-hero">☔🅾️🅰️</div>
           <Say text="Escolha O ou A antes que a palavra caia no chão!">
-            Escolha {indef ? 'UM ou UMA' : 'O ou A'} antes que a palavra caia no chão!
+            Escolha {config.mixedArticles ? 'a palavra certa' : indef ? 'UM ou UMA' : 'O ou A'} antes que a palavra caia no chão!
           </Say>
           <div className="chips">
-            <button className={speed === 'slow' ? 'chip active' : 'chip'} onClick={() => setSpeed('slow')}>🐢 Devagar</button>
-            <button className={speed === 'fast' ? 'chip active' : 'chip'} onClick={() => setSpeed('fast')}>🐇 Rápido</button>
+            {RAIN_LEVELS.map((l) => {
+              const locked = l.level > unlocked;
+              return (
+                <button
+                  key={l.level}
+                  className={l.level === selected ? 'chip active' : 'chip'}
+                  disabled={locked}
+                  onClick={() => chooseLevel(l.level)}
+                >
+                  {locked ? `🔒 Nível ${l.level}` : `Nível ${l.level}`}
+                </button>
+              );
+            })}
           </div>
-          <div className="chips">
-            <button className={!indef ? 'chip active' : 'chip'} onClick={() => setIndef(false)}>O / A</button>
-            <button className={indef ? 'chip active' : 'chip'} onClick={() => setIndef(true)}>UM / UMA</button>
+          <div className="level-header">
+            <span className="level-badge">Nível {selected}</span>
+            {selected === unlocked && levels ? (
+              <span className="level-dots" aria-label={`${levels.progress} de ${levels.toAdvance}`}>
+                ⭐ {levels.progress} / {levels.toAdvance}
+              </span>
+            ) : (
+              <span className="level-train">Treino</span>
+            )}
           </div>
+          <p className="level-note">{LEVEL_NOTES[selected]}</p>
+          {!config.mixedArticles && (
+            <div className="chips">
+              <button className={!indef ? 'chip active' : 'chip'} onClick={() => setIndef(false)}>O / A</button>
+              <button className={indef ? 'chip active' : 'chip'} onClick={() => setIndef(true)}>UM / UMA</button>
+            </div>
+          )}
           <div className="chips">
             <button className={sayWord ? 'chip active' : 'chip'} onClick={() => toggleSayWord(!sayWord)}>
               {sayWord ? '🔊 Falar a palavra: sim' : '🔇 Falar a palavra: não'}
             </button>
           </div>
           {best > 0 && <p className="muted">🏆 Recorde: {best}</p>}
-          <button className="btn primary big" onClick={start}>▶️ Jogar</button>
+          <button className="btn primary big" onClick={() => start()}>▶️ Jogar</button>
         </div>
       )}
 
       {phase !== 'menu' && phase !== 'over' && noun && (
         <>
           <div className="rain-hud">
-            <span className="hearts" aria-label={`${lives} vidas`}>
-              {Array.from({ length: LIVES }, (_, i) => (
-                <span key={i} className={i < lives ? 'heart' : 'heart lost'}>❤️</span>
-              ))}
-            </span>
+            <div className="rain-hud-left">
+              <span className="hearts" aria-label={`${lives} vidas`}>
+                {Array.from({ length: LIVES }, (_, i) => (
+                  <span key={i} className={i < lives ? 'heart' : 'heart lost'}>❤️</span>
+                ))}
+              </span>
+              <span className="rain-level-badge">Nível {selected}</span>
+            </div>
             <span className="rain-score">⭐ {score}</span>
           </div>
           <div className="rain-sky">
+            {banner !== null && (
+              <div className="rain-banner" aria-live="polite">🎉 Nível {banner} desbloqueado!</div>
+            )}
             <div
               key={round}
               className={`falling${phase === 'falling' ? '' : ' stopped'}${resultClass}`}
@@ -170,7 +279,7 @@ export default function WordRain() {
                 if (e.animationName === 'fall' && phase === 'falling') finishRound('missed');
               }}
             >
-              <span className="falling-emoji">{noun.emoji}</span>
+              {config.picture && <span className="falling-emoji">{noun.emoji}</span>}
               {sayWord && phase === 'falling' && <span className="falling-say" aria-hidden>🔊</span>}
               <span className="falling-word">
                 {phase === 'falling' ? (
@@ -206,8 +315,12 @@ export default function WordRain() {
           <h2>{newBest ? '🏆 Novo recorde!' : 'Fim de jogo!'}</h2>
           <div className="rain-final">⭐ {score}</div>
           {!newBest && best > 0 && <p className="muted">🏆 Recorde: {best}</p>}
+          {leveledUp !== null && <p className="celebrate-title">🎉 Novo nível: {leveledUp}!</p>}
           <div className="row">
-            <button className="btn primary big" onClick={start}>🔁 De novo</button>
+            {leveledUp !== null && (
+              <button className="btn primary big" onClick={() => playLevel(leveledUp)}>▶️ Jogar Nível {leveledUp}</button>
+            )}
+            <button className={leveledUp !== null ? 'btn' : 'btn primary big'} onClick={() => start()}>🔁 De novo</button>
             <button className="btn" onClick={() => setPhase('menu')}>Menu</button>
           </div>
         </div>

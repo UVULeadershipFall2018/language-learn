@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { allNouns, fallSeconds, isTricky, makeGenderRound, nextNoun } from './genderNouns';
+import {
+  RAIN_LEVELS,
+  allNouns,
+  isTricky,
+  makeGenderRound,
+  nextNoun,
+  nounsForRainLevel,
+  rainFallSeconds,
+  rainLevel,
+} from './genderNouns';
 
 describe('gender nouns', () => {
   it('has unique words, all with gender and emoji', () => {
@@ -26,11 +35,50 @@ describe('gender nouns', () => {
     }
   });
 
-  it('falls faster as the score grows, down to a floor', () => {
-    expect(fallSeconds('slow', 0)).toBe(9);
-    expect(fallSeconds('slow', 5)).toBeLessThan(fallSeconds('slow', 4));
-    expect(fallSeconds('slow', 500)).toBe(4);
-    expect(fallSeconds('fast', 0)).toBeLessThan(fallSeconds('slow', 0));
-    expect(fallSeconds('fast', 500)).toBe(2.2);
+  it('nextNoun with a custom pool only returns pool nouns and never repeats', () => {
+    const pool = nounsForRainLevel(2).slice(0, 6);
+    const words = new Set(pool.map((n) => n.word));
+    let queue = [] as typeof pool;
+    let prev = null;
+    for (let i = 0; i < 200; i++) {
+      const [n, rest] = nextNoun(queue, prev, pool);
+      expect(words.has(n.word)).toBe(true);
+      if (prev) expect(n.word).not.toBe(prev.word);
+      prev = n;
+      queue = rest;
+    }
+  });
+});
+
+describe('rain levels', () => {
+  it('has 5 levels getting harder', () => {
+    expect(RAIN_LEVELS).toHaveLength(5);
+    expect(RAIN_LEVELS.map((l) => l.level)).toEqual([1, 2, 3, 4, 5]);
+    for (let i = 1; i < RAIN_LEVELS.length; i++) {
+      expect(RAIN_LEVELS[i].start).toBeLessThan(RAIN_LEVELS[i - 1].start);
+      expect(RAIN_LEVELS[i].min).toBeLessThanOrEqual(RAIN_LEVELS[i - 1].min);
+    }
+  });
+
+  it('rainLevel falls back to level 1', () => {
+    expect(rainLevel(3).level).toBe(3);
+    expect(rainLevel(99).level).toBe(1);
+    expect(rainLevel(0).level).toBe(1);
+  });
+
+  it('level 1 has only easy nouns, from level 2 tricky ones appear', () => {
+    const easy = nounsForRainLevel(1);
+    expect(easy.filter(isTricky)).toHaveLength(0);
+    expect(easy.length).toBeGreaterThanOrEqual(20);
+    expect(nounsForRainLevel(2).some((n) => n.word === 'MOTO')).toBe(true);
+  });
+
+  it('rainFallSeconds speeds up with the score, floored at the level minimum', () => {
+    for (const l of RAIN_LEVELS) {
+      expect(rainFallSeconds(l.level, 0)).toBeCloseTo(l.start);
+      expect(rainFallSeconds(l.level, 5)).toBeLessThan(rainFallSeconds(l.level, 4));
+      expect(rainFallSeconds(l.level, 1000)).toBe(l.min);
+    }
+    expect(rainFallSeconds(2, 0)).toBeLessThan(rainFallSeconds(1, 0));
   });
 });

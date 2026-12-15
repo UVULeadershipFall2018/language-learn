@@ -23,18 +23,54 @@ export function makeGenderRound(rounds: number, rand: () => number = Math.random
   return shuffle([...tricky, ...rest], rand);
 }
 
-/** Endless queue for the falling game: reshuffles when exhausted and never repeats the same word twice in a row. */
-export function nextNoun(queue: Noun[], previous: Noun | null, rand: () => number = Math.random): [Noun, Noun[]] {
-  let q = queue.length ? queue : shuffle(allNouns(), rand);
+/**
+ * Endless queue for the falling game: reshuffles from `pool` when exhausted and never repeats the same word
+ * twice in a row.
+ */
+export function nextNoun(
+  queue: Noun[],
+  previous: Noun | null,
+  pool: Noun[] = allNouns(),
+  rand: () => number = Math.random,
+): [Noun, Noun[]] {
+  let q = queue.length ? queue : shuffle(pool, rand);
   if (previous && q[0].word === previous.word && q.length > 1) q = [...q.slice(1), q[0]];
   return [q[0], q.slice(1)];
 }
 
-export type RainSpeed = 'slow' | 'fast';
-const START = { slow: 9, fast: 5.5 };
-const MIN = { slow: 4, fast: 2.2 };
+/** Difficulty of one level of "Chuva de Palavras". */
+export interface RainLevel {
+  level: number;
+  /** Seconds a word takes to fall on the first answer. */
+  start: number;
+  /** Fastest it ever falls. */
+  min: number;
+  /** Tricky nouns (A MOTO, O MAPA, A FLOR...) start at level 2. */
+  tricky: boolean;
+  /** Mix O/A and UM/UMA word by word instead of letting the child choose one. */
+  mixedArticles: boolean;
+  /** Show the picture on the falling card (level 4+ is word only). */
+  picture: boolean;
+}
+
+export const RAIN_LEVELS: RainLevel[] = [
+  { level: 1, start: 9, min: 5, tricky: false, mixedArticles: false, picture: true },
+  { level: 2, start: 8, min: 4, tricky: true, mixedArticles: false, picture: true },
+  { level: 3, start: 7, min: 3.5, tricky: true, mixedArticles: true, picture: true },
+  { level: 4, start: 6.5, min: 3, tricky: true, mixedArticles: true, picture: false },
+  { level: 5, start: 5.5, min: 2.2, tricky: true, mixedArticles: true, picture: false },
+];
+
+export const rainLevel = (n: number) => RAIN_LEVELS.find((l) => l.level === n) ?? RAIN_LEVELS[0];
+
+/** Noun pool of a level: easy endings first, all nouns once tricky words are allowed. */
+export function nounsForRainLevel(level: number): Noun[] {
+  const nouns = allNouns();
+  return rainLevel(level).tricky ? nouns : nouns.filter((n) => !isTricky(n));
+}
 
 /** Seconds for a word to fall: starts gentle and speeds up 5% per correct answer, down to a floor. */
-export function fallSeconds(speed: RainSpeed, correctSoFar: number): number {
-  return Math.max(MIN[speed], START[speed] * Math.pow(0.95, correctSoFar));
+export function rainFallSeconds(level: number, correctSoFar: number): number {
+  const { start, min } = rainLevel(level);
+  return Math.max(min, start * Math.pow(0.95, correctSoFar));
 }

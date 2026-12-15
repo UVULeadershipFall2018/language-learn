@@ -134,6 +134,12 @@ function VoicePicker({ status, onChanged }: { status: AuthStatus; onChanged: (vo
   );
 }
 
+/** Levelled activities shown to the parent, with what counts as progress toward the next level. */
+const LEVELED: { activity: Activity; heading: string; unit: string; correct: string }[] = [
+  { activity: 'sentences', heading: 'Sentence level (Frases)', unit: 'perfect sentences', correct: 'Perfect' },
+  { activity: 'gender', heading: 'Word rain level (Chuva de Palavras)', unit: 'correct answers', correct: 'Correct' },
+];
+
 function ProgressView({ childId }: { childId: number }) {
   const [p, setP] = useState<Progress | null>(null);
   const [levelError, setLevelError] = useState('');
@@ -143,54 +149,57 @@ function ProgressView({ childId }: { childId: number }) {
   useEffect(load, [load]);
   if (!p) return <p className="muted">Loading progress…</p>;
   const weak = p.items.filter((i) => i.correctRate !== null && i.correctRate < 1).slice(0, 10);
-  const level = p.levels?.sentences ?? null;
-  const setLevel = async (next: number) => {
-    if (!level) return;
+  const setLevel = async (activity: Activity, next: number) => {
     setLevelError('');
     try {
-      await api.setLevel(childId, 'sentences', next);
+      await api.setLevel(childId, activity, next);
       load();
     } catch (err) {
       setLevelError(err instanceof ApiError && err.status === 403 ? 'Unlock the parent area again.' : 'Could not save the level.');
     }
   };
-  const byLevel = (p.byLevel ?? []).filter((r) => r.activity === 'sentences').sort((a, b) => a.level - b.level);
+  const rowsFor = (activity: Activity) =>
+    (p.byLevel ?? []).filter((r) => r.activity === activity).sort((a, b) => a.level - b.level);
   return (
     <div className="progress">
-      <h4>Sentence level</h4>
-      {level ? (
-        <>
-          <p>
-            Level {level.level} of {level.max} — {level.progress}/{level.toAdvance} perfect sentences toward next level
-          </p>
-          <div className="row">
-            <button className="btn small" disabled={level.level <= 1} onClick={() => setLevel(level.level - 1)}>−</button>
-            <button className="btn small" disabled={level.level >= level.max} onClick={() => setLevel(level.level + 1)}>+</button>
+      {LEVELED.map(({ activity, heading, unit, correct }) => {
+        // Older servers may not know this activity's level yet: skip the block.
+        const level = p.levels?.[activity];
+        if (!level) return null;
+        const rows = rowsFor(activity);
+        return (
+          <div key={activity}>
+            <h4>{heading}</h4>
+            <p>
+              Level {level.level} of {level.max} — {level.progress}/{level.toAdvance} {unit} toward next level
+            </p>
+            <div className="row">
+              <button className="btn small" disabled={level.level <= 1} onClick={() => setLevel(activity, level.level - 1)}>−</button>
+              <button className="btn small" disabled={level.level >= level.max} onClick={() => setLevel(activity, level.level + 1)}>+</button>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Level</th><th>Attempts</th><th>{correct}</th></tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr><td colSpan={3} className="muted">Nothing yet.</td></tr>
+                ) : (
+                  rows.map((r) => (
+                    <tr key={r.level}>
+                      <td>{r.level}</td>
+                      <td>{r.attempts}</td>
+                      <td>{r.correct}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
-        </>
-      ) : (
-        <p className="muted">No sentence level yet.</p>
-      )}
+        );
+      })}
       {levelError && <p className="error">{levelError}</p>}
-      <h4>Sentences by level</h4>
-      {byLevel.length === 0 ? (
-        <p className="muted">Nothing yet.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr><th>Level</th><th>Attempts</th><th>Perfect</th></tr>
-          </thead>
-          <tbody>
-            {byLevel.map((r) => (
-              <tr key={r.level}>
-                <td>{r.level}</td>
-                <td>{r.attempts}</td>
-                <td>{r.correct}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      {!p.levels?.sentences && !p.levels?.gender && <p className="muted">No levels yet.</p>}
       <table>
         <thead>
           <tr><th>Activity</th><th>Attempts</th><th>Correct</th><th>Avg writing score</th></tr>

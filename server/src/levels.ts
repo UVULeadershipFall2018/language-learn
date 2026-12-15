@@ -1,6 +1,7 @@
 /** Activities that progress through levels, with their level count and correct answers needed per level. */
 export const LEVELED: Record<string, { max: number; toAdvance: number }> = {
   sentences: { max: 5, toAdvance: 5 },
+  gender: { max: 5, toAdvance: 15 },
 };
 
 export interface LevelState {
