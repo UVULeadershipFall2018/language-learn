@@ -11,6 +11,7 @@ import Syllables from './pages/Syllables';
 import Tracing from './pages/Tracing';
 import Words from './pages/Words';
 import Parent from './pages/Parent';
+import Guide from './pages/Guide';
 import Spelling from './pages/Spelling';
 import Sentences from './pages/Sentences';
 import Gender from './pages/Gender';
@@ -70,6 +71,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<ChildPicker />} />
       <Route path="/parent" element={<Parent onLoggedOut={refresh} />} />
+      <Route path="/parent/guide" element={<Guide />} />
       <Route path="/kid/:childId" element={<KidLayout />}>
         <Route index element={<KidHome />} />
         <Route path="letras" element={<Letters />} />

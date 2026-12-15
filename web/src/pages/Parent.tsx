@@ -286,6 +286,7 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
         <h1>Parent area</h1>
         <div className="topbar-right" />
       </header>
+      <Link to="/parent/guide" className="btn guide-link">📘 How it works — guide for each activity</Link>
       {unlocked === false && <PinGate onUnlocked={load} />}
       {unlocked && (
         <>

@@ -159,6 +159,20 @@ mark { background: var(--primary); border-radius: 8px; padding: 0 4px; color: in
 .star.on { color: #ffb703; animation: star-pop 500ms both; }
 
 .parent .card h2 { margin-top: 0; }
+/* parent guide (How it works) */
+.guide-link {
+  display: inline-flex; align-items: center; align-self: center; gap: 8px;
+  margin-bottom: 4px; text-align: center; text-decoration: none;
+}
+.guide .card { display: flex; flex-direction: column; gap: 12px; }
+.guide h2 { margin: 0; font-size: 1.5rem; }
+.guide p { margin: 0; line-height: 1.6; }
+.guide ul, .guide ol { margin: 0; padding-left: 22px; line-height: 1.6; display: flex; flex-direction: column; gap: 6px; }
+.guide h3 { margin: 8px 0 0; font-size: 1.15rem; }
+.guide table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.guide th, .guide td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
+.guide th { background: #f6f1e2; }
+.table-scroll { overflow-x: auto; }
 .child-row { border-bottom: 1px solid #eee; padding: 12px 0; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
 .child-name { font-size: 1.4rem; font-weight: 700; }
 .child-editor { display: flex; flex-direction: column; gap: 10px; width: 100%; }
