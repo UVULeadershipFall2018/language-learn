@@ -11,6 +11,7 @@ const TILES = [
   { to: 'soletrar', icon: '🔡', label: 'Soletrar', color: 'var(--c5)' },
   { to: 'frases', icon: '💬', label: 'Frases', color: 'var(--c6)' },
   { to: 'o-ou-a', icon: '🅾️🅰️', label: 'O ou A?', color: 'var(--c7)' },
+  { to: 'chuva', icon: '☔', label: 'Chuva de Palavras', color: 'var(--c8)' },
 ];
 
 export default function KidHome() {

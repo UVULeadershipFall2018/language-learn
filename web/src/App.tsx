@@ -14,6 +14,7 @@ import Parent from './pages/Parent';
 import Spelling from './pages/Spelling';
 import Sentences from './pages/Sentences';
 import Gender from './pages/Gender';
+import WordRain from './pages/WordRain';
 
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -78,6 +79,7 @@ export default function App() {
         <Route path="soletrar" element={<Spelling />} />
         <Route path="frases" element={<Sentences />} />
         <Route path="o-ou-a" element={<Gender />} />
+        <Route path="chuva" element={<WordRain />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

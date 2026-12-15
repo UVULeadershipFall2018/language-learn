@@ -1,30 +1,13 @@
 import { useEffect, useState } from 'react';
 import { record } from '../api';
-import { shuffle } from '../activities/wordTiles';
+import { makeGenderRound } from '../activities/genderNouns';
 import { CaseToggle, Noun, Say, Stars, TopBar, caseOf } from '../components';
-import { ALPHABET } from '../content/alphabet';
-import { EXTRA_NOUNS, definite, indefinite, isException, withArticle, type Gender as G, type Noun as NounT } from '../content/gender';
-import { WORDS } from '../content/words';
+import { definite, indefinite, isException, withArticle, type Gender as G, type Noun as NounT } from '../content/gender';
 import { preloadSpeech, speak, speakSequence } from '../speech';
 import { useChild } from './KidLayout';
 
 const ROUNDS = 8;
-
-function allNouns(): NounT[] {
-  const map = new Map<string, NounT>();
-  for (const n of [...WORDS, ...ALPHABET.filter((l) => !['K', 'W', 'Y'].includes(l.letter)), ...EXTRA_NOUNS]) {
-    map.set(n.word, { word: n.word, gender: n.gender, emoji: n.emoji });
-  }
-  return [...map.values()];
-}
-
-/** Mix regular words with at least two "tricky" exceptions per game. */
-function makeGame(): NounT[] {
-  const nouns = allNouns();
-  const tricky = shuffle(nouns.filter((n) => isException(n.word, n.gender) || !/[AO]$/.test(n.word)), Math.random).slice(0, 3);
-  const rest = shuffle(nouns.filter((n) => !tricky.includes(n)), Math.random).slice(0, ROUNDS - tricky.length);
-  return shuffle([...tricky, ...rest], Math.random);
-}
+const makeGame = () => makeGenderRound(ROUNDS);
 
 /** "O ou A?" — choose the right article for each picture. */
 export default function Gender() {
