@@ -1,6 +1,6 @@
 #!/bin/bash
 # Lightsail launch script (runs once as root on first boot): installs Docker and prepares /opt/app.
-set -euxo pipefail
+set -eux  # Lightsail runs launch scripts with sh: keep this POSIX-compatible
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y ca-certificates curl unattended-upgrades
