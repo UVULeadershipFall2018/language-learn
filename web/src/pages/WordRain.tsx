@@ -9,6 +9,8 @@ import { useChild } from './KidLayout';
 const LIVES = 3;
 type Phase = 'menu' | 'falling' | 'right' | 'wrong' | 'missed' | 'over';
 
+const sayKey = (childId: number) => `ll-rain-say-${childId}`;
+
 const bestKey = (childId: number, speed: RainSpeed, indef: boolean) =>
   `ll-rain-best-${childId}-${speed}-${indef ? 'um' : 'o'}`;
 
@@ -25,6 +27,8 @@ export default function WordRain() {
   const [lives, setLives] = useState(LIVES);
   const [best, setBest] = useState(0);
   const [newBest, setNewBest] = useState(false);
+  // For pre-readers: speak the bare word (no article, so the answer isn't given away) as it starts falling.
+  const [sayWord, setSayWord] = useState(() => localStorage.getItem(sayKey(child.id)) === '1');
   const queue = useRef<Noun[]>([]);
   const timer = useRef<number>();
 
@@ -37,6 +41,11 @@ export default function WordRain() {
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
+  function toggleSayWord(on: boolean) {
+    setSayWord(on);
+    localStorage.setItem(sayKey(child.id), on ? '1' : '0');
+  }
+
   const drop = useCallback(
     (prev: Noun | null) => {
       const [n, rest] = nextNoun(queue.current, prev);
@@ -44,9 +53,10 @@ export default function WordRain() {
       setNoun(n);
       setRound((r) => r + 1);
       setPhase('falling');
+      if (sayWord) speak(n.word);
       preloadSpeech([withArticle(n.word, n.gender, indef)]);
     },
-    [indef],
+    [indef, sayWord],
   );
 
   function start() {
@@ -55,7 +65,7 @@ export default function WordRain() {
     setScore(0);
     setLives(LIVES);
     setNewBest(false);
-    speak('Vamos lá!');
+    if (!sayWord) speak('Vamos lá!'); // otherwise the first word is spoken right away
     drop(null);
   }
 
@@ -130,6 +140,11 @@ export default function WordRain() {
             <button className={!indef ? 'chip active' : 'chip'} onClick={() => setIndef(false)}>O / A</button>
             <button className={indef ? 'chip active' : 'chip'} onClick={() => setIndef(true)}>UM / UMA</button>
           </div>
+          <div className="chips">
+            <button className={sayWord ? 'chip active' : 'chip'} onClick={() => toggleSayWord(!sayWord)}>
+              {sayWord ? '🔊 Falar a palavra: sim' : '🔇 Falar a palavra: não'}
+            </button>
+          </div>
           {best > 0 && <p className="muted">🏆 Recorde: {best}</p>}
           <button className="btn primary big" onClick={start}>▶️ Jogar</button>
         </div>
@@ -150,11 +165,13 @@ export default function WordRain() {
               key={round}
               className={`falling${phase === 'falling' ? '' : ' stopped'}${resultClass}`}
               style={{ '--fall-duration': `${duration}s` } as CSSProperties}
+              onClick={() => phase === 'falling' && speak(noun.word)}
               onAnimationEnd={(e) => {
                 if (e.animationName === 'fall' && phase === 'falling') finishRound('missed');
               }}
             >
               <span className="falling-emoji">{noun.emoji}</span>
+              {sayWord && phase === 'falling' && <span className="falling-say" aria-hidden>🔊</span>}
               <span className="falling-word">
                 {phase === 'falling' ? (
                   caseOf(noun.word, lower)
