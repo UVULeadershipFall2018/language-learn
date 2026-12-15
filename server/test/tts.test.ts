@@ -39,7 +39,7 @@ describe('/api/tts', () => {
   it('requires login, validates, synthesizes once and caches on disk', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tts-'));
     const synth = vi.fn(async (ssml: string) => Buffer.from(`mp3:${ssml}`));
-    const { app, cookie } = await loggedIn({ dbPath: ':memory:', tts: { synth, voiceKey: 'test', cacheDir: dir } });
+    const { app, cookie } = await loggedIn({ dbPath: ':memory:', tts: { synth, cacheDir: dir } });
 
     expect((await app.inject({ url: '/api/tts?text=ba' })).statusCode).toBe(401);
     expect((await app.inject({ url: '/api/tts?text=%3Cx%3E', headers: { cookie } })).statusCode).toBe(400);
@@ -66,8 +66,43 @@ describe('/api/tts', () => {
     const synth = vi.fn(async () => {
       throw new Error('boom');
     });
-    const { app, cookie } = await loggedIn({ dbPath: ':memory:', tts: { synth, voiceKey: 't', cacheDir: null } });
+    const { app, cookie } = await loggedIn({ dbPath: ':memory:', tts: { synth, cacheDir: null } });
     expect((await app.inject({ url: '/api/tts?text=ba', headers: { cookie } })).statusCode).toBe(502);
+    await app.close();
+  });
+});
+
+describe('voice setting', () => {
+  it('defaults, validates, is parent-only, and drives synthesis', async () => {
+    const synth = vi.fn(async (ssml: string, voice: { id: string }) => Buffer.from(`${voice.id}:${ssml}`));
+    const { app, cookie } = await loggedIn({ dbPath: ':memory:', tts: { synth, cacheDir: null, defaultVoice: 'Leo' } });
+    const status = () => app.inject({ url: '/api/auth/status', headers: { cookie } }).then((r) => r.json());
+    const put = (voice: string) => app.inject({ method: 'PUT', url: '/api/settings/voice', payload: { voice }, headers: { cookie } });
+
+    expect((await status()).voice).toBe('Leo');
+    expect((await status()).voices.map((v: { id: string }) => v.id)).toEqual(['Camila', 'Carolina', 'Leo', 'Vitoria', 'Thiago']);
+    expect((await put('Thiago')).statusCode).toBe(403);
+
+    await app.inject({ method: 'POST', url: '/api/parent/verify', payload: { pin: '1234' }, headers: { cookie } });
+    expect((await put('Nobody')).statusCode).toBe(400);
+    expect((await put('Thiago')).json()).toEqual({ voice: 'Thiago' });
+    expect((await status()).voice).toBe('Thiago');
+
+    expect((await app.inject({ url: '/api/tts?text=ba', headers: { cookie } })).body).toMatch(/^Thiago:/);
+    expect((await app.inject({ url: '/api/tts?text=ba&voice=Camila', headers: { cookie } })).body).toMatch(/^Camila:/);
+    expect((await app.inject({ url: '/api/tts?text=ba&voice=Bogus', headers: { cookie } })).statusCode).toBe(400);
+
+    expect((await put('device')).statusCode).toBe(200);
+    expect((await status()).voice).toBe('device');
+    await app.close();
+  });
+
+  it('without a provider only the device voice exists', async () => {
+    const { app, cookie } = await loggedIn({ dbPath: ':memory:' });
+    await app.inject({ method: 'POST', url: '/api/parent/verify', payload: { pin: '1234' }, headers: { cookie } });
+    const r = await app.inject({ method: 'PUT', url: '/api/settings/voice', payload: { voice: 'Camila' }, headers: { cookie } });
+    expect(r.statusCode).toBe(400);
+    expect((await app.inject({ url: '/api/auth/status', headers: { cookie } })).json()).toMatchObject({ voice: 'device', voices: [] });
     await app.close();
   });
 });

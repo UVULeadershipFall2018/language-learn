@@ -23,7 +23,7 @@ export default function App() {
   const refresh = useCallback(async () => {
     try {
       const s = await api.status();
-      configureServerTts(s.tts);
+      configureServerTts(s.tts, s.voice);
       setStatus(s);
       setError(false);
     } catch {

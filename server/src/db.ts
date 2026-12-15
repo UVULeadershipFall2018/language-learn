@@ -51,6 +51,13 @@ const migrations: string[] = [
   ALTER TABLE attempts_new RENAME TO attempts;
   CREATE INDEX attempts_child_created ON attempts(child_id, created_at);
   `,
+  // 3: family-wide settings (e.g. chosen voice)
+  `
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
 ];
 
 export function openDb(path: string): DB {

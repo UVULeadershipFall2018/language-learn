@@ -35,6 +35,8 @@ describe('auth', () => {
       loggedIn: false,
       parentUnlocked: false,
       tts: false,
+      voice: 'device',
+      voices: [],
     });
     expect((await setup()).statusCode).toBe(200);
     expect((await call('GET', '/api/auth/status')).json()).toMatchObject({ setupRequired: false, loggedIn: true });
@@ -134,7 +136,7 @@ describe('migrations', () => {
     v1.close();
     const { openDb } = await import('../src/db.js');
     const db = openDb(path);
-    expect(db.pragma('user_version', { simple: true })).toBe(2);
+    expect(db.pragma('user_version', { simple: true })).toBe(3);
     expect(db.prepare('SELECT COUNT(*) AS n FROM attempts').get()).toEqual({ n: 1 });
     db.prepare("INSERT INTO attempts (child_id, activity, item) VALUES (1, 'gender', 'O GATO')").run();
     db.close();

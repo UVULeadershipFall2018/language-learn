@@ -25,7 +25,8 @@ describe('toSpeakable', () => {
 
 describe('ttsUrl', () => {
   it('lowercases, joins parts with pauses and encodes', () => {
-    expect(ttsUrl(['BÊ', 'BA, BE', 'A BOLA'], false)).toBe('/api/tts?text=' + encodeURIComponent('bê | ba, be | a bola'));
+    expect(ttsUrl(['BÊ', 'BA, BE', 'A BOLA'], false, '')).toBe('/api/tts?text=' + encodeURIComponent('bê | ba, be | a bola'));
+    expect(ttsUrl(['BA'], false, 'Leo')).toBe('/api/tts?text=ba&voice=Leo');
     expect(ttsUrl(['BO', 'LA'], true)).toMatch(/&slow=1$/);
   });
 });

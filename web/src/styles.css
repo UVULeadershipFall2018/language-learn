@@ -204,6 +204,15 @@ mark { background: var(--primary); border-radius: 8px; padding: 0 4px; color: in
 .gender-btn.fem { color: var(--fem); background: var(--fem-bg); }
 .tip { text-align: center; font-size: 1.4rem; font-weight: 700; background: #fff3c4; border-radius: 14px; padding: 10px; margin: 0; }
 
+.voice-list { display: flex; flex-direction: column; gap: 10px; }
+.voice-option {
+  display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 16px; border: 3px solid #eee;
+}
+.voice-option.active { border-color: var(--accent); background: #e0f4fa; }
+.voice-name { display: flex; flex-direction: column; flex: 1; }
+.voice-name strong { font-size: 1.3rem; }
+.voice-current { font-weight: 700; color: var(--accent); }
+
 /* animations */
 .pop-in { animation: pop 320ms ease-out both; }
 .shake { animation: shake 400ms; background: #ffe0e0; }

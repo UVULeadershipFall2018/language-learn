@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, type DB } from './db.js';
 import { hashSecret, newSessionId, verifySecret } from './crypto.js';
-import { buildSsml, cachedTts, normalizeTtsText, type Synthesizer } from './tts.js';
+import { DEVICE_VOICE, VOICES, buildSsml, cachedTts, findVoice, normalizeTtsText, type Synthesizer } from './tts.js';
 
 export const ACTIVITIES = ['letters', 'syllables', 'tracing', 'words', 'spelling', 'sentences', 'gender'] as const;
 type Activity = (typeof ACTIVITIES)[number];
@@ -22,7 +22,7 @@ export interface AppOptions {
   production?: boolean;
   logger?: boolean;
   /** Text-to-speech backend (Amazon Polly in production). Omit to disable /api/tts. */
-  tts?: { synth: Synthesizer; voiceKey: string; cacheDir: string | null };
+  tts?: { synth: Synthesizer; cacheDir: string | null; defaultVoice?: string };
 }
 
 interface SessionRow {
@@ -100,16 +100,42 @@ export async function buildApp(opts: AppOptions) {
   // ---- health & auth ----
   app.get('/api/health', async () => ({ ok: true }));
 
+  // ---- voice setting ----
+  const defaultVoice = findVoice(opts.tts?.defaultVoice)?.id ?? VOICES[0].id;
+  const currentVoice = (): string => {
+    if (!opts.tts) return DEVICE_VOICE;
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'voice'").get() as { value: string } | undefined;
+    return row && (row.value === DEVICE_VOICE || findVoice(row.value)) ? row.value : defaultVoice;
+  };
+
   app.get('/api/auth/status', async (req) => ({
     setupRequired: !family(),
     loggedIn: !!req.session,
     parentUnlocked: parentUnlocked(req),
     tts: !!opts.tts,
+    voice: currentVoice(),
+    voices: opts.tts ? VOICES.map(({ id, label, gender }) => ({ id, label, gender })) : [],
   }));
 
+  app.put<{ Body: { voice: string } }>(
+    '/api/settings/voice',
+    {
+      preHandler: requireParent,
+      schema: { body: { type: 'object', required: ['voice'], properties: { voice: { type: 'string', maxLength: 20 } } } },
+    },
+    async (req, reply) => {
+      const { voice } = req.body;
+      if (voice !== DEVICE_VOICE && !(opts.tts && findVoice(voice))) {
+        return reply.code(400).send({ error: 'invalid_voice' });
+      }
+      db.prepare("INSERT INTO settings (key, value) VALUES ('voice', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(voice);
+      return { voice };
+    },
+  );
+
   // ---- text to speech ----
-  const tts = opts.tts ? cachedTts(opts.tts.cacheDir, opts.tts.voiceKey, opts.tts.synth) : null;
-  app.get<{ Querystring: { text: string; slow?: string } }>(
+  const tts = opts.tts ? cachedTts(opts.tts.cacheDir, opts.tts.synth) : null;
+  app.get<{ Querystring: { text: string; slow?: string; voice?: string } }>(
     '/api/tts',
     {
       preHandler: requireLogin,
@@ -118,7 +144,11 @@ export async function buildApp(opts: AppOptions) {
         querystring: {
           type: 'object',
           required: ['text'],
-          properties: { text: { type: 'string' }, slow: { type: 'string', enum: ['0', '1'] } },
+          properties: {
+            text: { type: 'string' },
+            slow: { type: 'string', enum: ['0', '1'] },
+            voice: { type: 'string', maxLength: 20 },
+          },
         },
       },
     },
@@ -126,8 +156,11 @@ export async function buildApp(opts: AppOptions) {
       if (!tts) return reply.code(503).send({ error: 'tts_disabled' });
       const text = normalizeTtsText(req.query.text);
       if (!text) return reply.code(400).send({ error: 'invalid_text' });
+      // An explicit voice (used for parent previews and cache-busting URLs) or the family's setting.
+      const voice = req.query.voice ? findVoice(req.query.voice) : findVoice(currentVoice()) ?? findVoice(defaultVoice);
+      if (!voice) return reply.code(400).send({ error: 'invalid_voice' });
       try {
-        const { audio, etag } = await tts(buildSsml(text, req.query.slow === '1'));
+        const { audio, etag } = await tts(buildSsml(text, req.query.slow === '1'), voice);
         if (req.headers['if-none-match'] === etag) return reply.code(304).send();
         return reply
           .header('Content-Type', 'audio/mpeg')

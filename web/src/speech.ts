@@ -43,10 +43,13 @@ export function hasPortugueseVoice(): boolean {
 
 // ---- Natural voice (Amazon Polly via /api/tts), with the device voice as fallback ----
 
+export const DEVICE_VOICE = 'device';
 let serverTts = false;
-/** Called once auth status is known: the server reports whether natural speech is available. */
-export function configureServerTts(enabled: boolean) {
-  serverTts = enabled;
+let serverVoice = '';
+/** Called once auth status is known: whether natural speech is available and which voice the family picked. */
+export function configureServerTts(enabled: boolean, voice: string = DEVICE_VOICE) {
+  serverTts = enabled && voice !== DEVICE_VOICE;
+  serverVoice = voice;
 }
 
 /** True when some Portuguese voice (natural server voice or device voice) is available. */
@@ -54,9 +57,10 @@ export function voiceAvailable(): boolean {
   return serverTts || hasPortugueseVoice();
 }
 
-export function ttsUrl(parts: string[], slow: boolean): string {
+/** The voice is part of the URL so cached audio never plays in a previously chosen voice. */
+export function ttsUrl(parts: string[], slow: boolean, voice = serverVoice): string {
   const text = parts.map(toSpeakable).join(' | ');
-  return `/api/tts?text=${encodeURIComponent(text)}${slow ? '&slow=1' : ''}`;
+  return `/api/tts?text=${encodeURIComponent(text)}${slow ? '&slow=1' : ''}${voice ? `&voice=${encodeURIComponent(voice)}` : ''}`;
 }
 
 // One shared element: iOS only allows programmatic playback on an element that was first played from a tap.
@@ -77,8 +81,9 @@ function browserSpeak(parts: string[], rate: number) {
   }
 }
 
-function play(parts: string[], rate: number) {
-  if (!serverTts || typeof Audio === 'undefined') return browserSpeak(parts, rate);
+function play(parts: string[], rate: number, voice?: string) {
+  const useServer = voice ? voice !== DEVICE_VOICE : serverTts;
+  if (!useServer || typeof Audio === 'undefined') return browserSpeak(parts, rate);
   synth()?.cancel();
   const id = ++playId;
   audio ??= new Audio();
@@ -88,7 +93,7 @@ function play(parts: string[], rate: number) {
   };
   el.pause();
   el.onerror = fallback;
-  el.src = ttsUrl(parts, rate < 0.75);
+  el.src = ttsUrl(parts, rate < 0.75, voice ?? serverVoice);
   el.play().catch((err: unknown) => {
     // AbortError just means a newer sound interrupted this one.
     if (!(err instanceof DOMException && err.name === 'AbortError')) fallback();
@@ -102,6 +107,13 @@ export function speak(text: string, { rate = 0.8 }: { rate?: number } = {}): voi
 /** Speak several phrases in sequence, with a short pause between them. */
 export function speakSequence(parts: string[], opts?: { rate?: number }): void {
   play(parts, opts?.rate ?? 0.8);
+}
+
+export const PREVIEW_PHRASE = ['Olá! Vamos ler juntas?', 'a bola, o gato, a casa'];
+
+/** Play a sample in a specific voice (parent area), without changing the setting. */
+export function previewVoice(voice: string): void {
+  play(PREVIEW_PHRASE, 0.8, voice);
 }
 
 /** Warm the caches so the next tap plays instantly. */

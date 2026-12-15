@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, ApiError, type Activity, type Child, type Progress } from '../api';
+import { api, ApiError, type Activity, type AuthStatus, type Child, type Progress } from '../api';
 import { AVATARS } from '../config';
-import { voiceAvailable } from '../speech';
+import { configureServerTts, DEVICE_VOICE, previewVoice, voiceAvailable } from '../speech';
 
 const ACTIVITY_LABELS: Record<Activity, string> = {
   letters: 'Letters (Letras)',
@@ -80,6 +80,60 @@ function ChildEditor({ initial, onSave, onCancel }: {
   );
 }
 
+function VoicePicker({ status, onChanged }: { status: AuthStatus; onChanged: (voice: string) => Promise<void> }) {
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const options = [
+    ...status.voices.map((v) => ({ id: v.id, label: v.label, note: v.gender === 'female' ? 'female' : 'male' })),
+    { id: DEVICE_VOICE, label: 'Device voice', note: 'built into this iPad/computer' },
+  ];
+  async function choose(id: string) {
+    previewVoice(id); // play straight from the tap (iOS blocks audio started after an await)
+    setSaving(id);
+    setError('');
+    try {
+      await onChanged(id);
+    } catch {
+      setError('Could not save the voice.');
+    } finally {
+      setSaving(null);
+    }
+  }
+  return (
+    <section className="card">
+      <h2>Voice</h2>
+      <p className="muted">
+        The voice the girls hear. Tap ▶️ to listen and <strong>Use</strong> to pick it; it applies on every device.
+      </p>
+      {!status.tts && <p className="muted">Natural voices are not configured on the server; using the device voice.</p>}
+      <div className="voice-list">
+        {options.map((o) => {
+          const active = status.voice === o.id;
+          return (
+            <div key={o.id} className={active ? 'voice-option active' : 'voice-option'}>
+              <button type="button" className="speak" aria-label={`Preview ${o.label}`} onClick={() => previewVoice(o.id)}>
+                ▶️
+              </button>
+              <div className="voice-name">
+                <strong>{o.label}</strong>
+                <span className="muted">{o.note}</span>
+              </div>
+              {active ? (
+                <span className="voice-current">✓ In use</span>
+              ) : (
+                <button type="button" className="btn small" disabled={saving !== null} onClick={() => choose(o.id)}>
+                  {saving === o.id ? 'Saving…' : 'Use'}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {error && <p className="error">{error}</p>}
+    </section>
+  );
+}
+
 function ProgressView({ childId }: { childId: number }) {
   const [p, setP] = useState<Progress | null>(null);
   useEffect(() => {
@@ -142,10 +196,13 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
   const [children, setChildren] = useState<Child[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
+  const [status, setStatus] = useState<AuthStatus | null>(null);
   const navigate = useNavigate();
 
   const load = useCallback(async () => {
     const s = await api.status();
+    setStatus(s);
+    configureServerTts(s.tts, s.voice);
     setUnlocked(s.parentUnlocked);
     if (s.parentUnlocked) setChildren(await api.children());
   }, []);
@@ -216,6 +273,7 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
             <h3>Add a child</h3>
             <ChildEditor onSave={(name, avatar) => guard(() => api.addChild(name, avatar))} />
           </section>
+          {status && <VoicePicker status={status} onChanged={(voice) => guard(() => api.setVoice(voice))} />}
           <div className="row">
             <button className="btn" onClick={() => api.lock().then(() => navigate('/'))}>🔒 Lock & back to kids</button>
             <button

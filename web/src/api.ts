@@ -12,6 +12,15 @@ export interface AuthStatus {
   loggedIn: boolean;
   parentUnlocked: boolean;
   tts: boolean;
+  /** Polly voice id, or 'device' for the built-in voice. */
+  voice: string;
+  voices: VoiceOption[];
+}
+
+export interface VoiceOption {
+  id: string;
+  label: string;
+  gender: 'female' | 'male';
 }
 
 export interface Progress {
@@ -59,6 +68,7 @@ export const api = {
   logout: () => request('POST', '/api/auth/logout'),
   verifyPin: (pin: string) => request('POST', '/api/parent/verify', { pin }),
   lock: () => request('POST', '/api/parent/lock'),
+  setVoice: (voice: string) => request<{ voice: string }>('PUT', '/api/settings/voice', { voice }),
   children: () => request<Child[]>('GET', '/api/children'),
   addChild: (name: string, avatar: string) => request<Child>('POST', '/api/children', { name, avatar }),
   updateChild: (id: number, patch: { name?: string; avatar?: string }) =>
