@@ -11,6 +11,7 @@ export interface AuthStatus {
   setupRequired: boolean;
   loggedIn: boolean;
   parentUnlocked: boolean;
+  tts: boolean;
 }
 
 export interface Progress {

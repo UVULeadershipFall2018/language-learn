@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { record } from '../api';
 import { shuffle } from '../activities/wordTiles';
 import { CaseToggle, Noun, Say, Stars, TopBar, caseOf } from '../components';
 import { ALPHABET } from '../content/alphabet';
 import { EXTRA_NOUNS, definite, indefinite, isException, withArticle, type Gender as G, type Noun as NounT } from '../content/gender';
 import { WORDS } from '../content/words';
-import { speak, speakSequence } from '../speech';
+import { preloadSpeech, speak, speakSequence } from '../speech';
 import { useChild } from './KidLayout';
 
 const ROUNDS = 8;
@@ -41,6 +41,16 @@ export default function Gender() {
   const finished = round >= game.length;
   const noun = game[Math.min(round, game.length - 1)];
   const art = (g: G) => (indef ? indefinite(g) : definite(g));
+  const successPhrase = (n: NounT) => [
+    'Isso!',
+    withArticle(n.word, n.gender, indef),
+    ...(isException(n.word, n.gender) ? ['Cuidado! Essa é diferente.'] : []),
+  ];
+
+  useEffect(() => {
+    if (noun) preloadSpeech(successPhrase(noun));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noun, indef]);
 
   function choose(g: G) {
     if (answered) return;
@@ -48,8 +58,7 @@ export default function Gender() {
       setAnswered(g);
       if (!missed) setScore((s) => s + 1);
       record({ childId: child.id, activity: 'gender', item: withArticle(noun.word, noun.gender), correct: !missed });
-      const tip = isException(noun.word, noun.gender) ? ['Cuidado! Essa é diferente.'] : [];
-      speakSequence(['Isso!', withArticle(noun.word, noun.gender, indef), ...tip]);
+      speakSequence(successPhrase(noun));
     } else {
       setMissed(true);
       setWrong(g);

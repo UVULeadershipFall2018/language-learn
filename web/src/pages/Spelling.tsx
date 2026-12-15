@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { record } from '../api';
 import { buildLetterTiles, completedSyllable } from '../activities/spellTiles';
 import { Article, CaseToggle, Noun, Say, SpeakButton, TopBar, caseOf } from '../components';
 import { withArticle } from '../content/gender';
 import { WORDS } from '../content/words';
-import { speak, speakSequence } from '../speech';
+import { preloadSpeech, speak, speakSequence } from '../speech';
 import { useChild } from './KidLayout';
 
 /** Sound out a word and spell it letter by letter. */
@@ -22,6 +22,12 @@ export default function Spelling() {
   const done = placed.length === letters.length;
 
   const soundOut = () => speakSequence([...word.syllables, word.word], { rate: 0.6 });
+
+  useEffect(() => {
+    preloadSpeech([withArticle(word.word, word.gender)]);
+    preloadSpeech([...word.syllables, word.word], true);
+    preloadSpeech([word.syllables.join(', '), withArticle(word.word, word.gender)]);
+  }, [word]);
 
   function tap(tileId: number) {
     if (done || placed.includes(tileId)) return;

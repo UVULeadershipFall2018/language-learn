@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { record } from '../api';
 import { buildTiles } from '../activities/wordTiles';
 import { Article, CaseToggle, Noun, Say, SpeakButton, TopBar, caseOf } from '../components';
 import { withArticle } from '../content/gender';
 import { WORDS } from '../content/words';
-import { speak } from '../speech';
+import { preloadSpeech, speak } from '../speech';
 import { useChild } from './KidLayout';
 
 export default function Words() {
@@ -18,6 +18,8 @@ export default function Words() {
   const word = WORDS[index];
   const tiles = useMemo(() => buildTiles(word, WORDS), [word]);
   const done = placed.length === word.syllables.length;
+
+  useEffect(() => preloadSpeech([withArticle(word.word, word.gender)]), [word]);
 
   function tap(tileId: number) {
     if (done || placed.includes(tileId)) return;

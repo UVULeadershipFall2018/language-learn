@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickVoice, toSpeakable } from './speech';
+import { pickVoice, toSpeakable, ttsUrl } from './speech';
 
 const v = (lang: string, name = lang) => ({ lang, name });
 
@@ -20,5 +20,12 @@ describe('toSpeakable', () => {
   it('lowercases including accents', () => {
     expect(toSpeakable('BA')).toBe('ba');
     expect(toSpeakable('JACARÉ')).toBe('jacaré');
+  });
+});
+
+describe('ttsUrl', () => {
+  it('lowercases, joins parts with pauses and encodes', () => {
+    expect(ttsUrl(['BÊ', 'BA, BE', 'A BOLA'], false)).toBe('/api/tts?text=' + encodeURIComponent('bê | ba, be | a bola'));
+    expect(ttsUrl(['BO', 'LA'], true)).toMatch(/&slow=1$/);
   });
 });

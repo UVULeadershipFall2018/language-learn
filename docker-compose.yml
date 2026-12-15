@@ -14,7 +14,10 @@ services:
     ports:
       - "80:80"
       - "443:443"
-    env_file: .env
+    # Only what Caddy needs (compose reads these from .env); the app's secrets stay out of this container.
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

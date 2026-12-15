@@ -34,6 +34,7 @@ describe('auth', () => {
       setupRequired: true,
       loggedIn: false,
       parentUnlocked: false,
+      tts: false,
     });
     expect((await setup()).statusCode).toBe(200);
     expect((await call('GET', '/api/auth/status')).json()).toMatchObject({ setupRequired: false, loggedIn: true });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, type Activity, type Child, type Progress } from '../api';
 import { AVATARS } from '../config';
-import { hasPortugueseVoice } from '../speech';
+import { voiceAvailable } from '../speech';
 
 const ACTIVITY_LABELS: Record<Activity, string> = {
   letters: 'Letters (Letras)',
@@ -175,7 +175,7 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
       {unlocked === false && <PinGate onUnlocked={load} />}
       {unlocked && (
         <>
-          {!hasPortugueseVoice() && (
+          {!voiceAvailable() && (
             <p className="banner">
               No Portuguese voice found on this device. On iPad: Settings → Accessibility → Spoken Content → Voices →
               Portuguese (Brazil).

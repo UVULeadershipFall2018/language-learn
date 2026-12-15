@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { api, setUnauthorizedHandler, type AuthStatus } from './api';
+import { configureServerTts } from './speech';
 import { SetupPage, LoginPage } from './pages/Auth';
 import ChildPicker from './pages/ChildPicker';
 import KidLayout from './pages/KidLayout';
@@ -21,7 +22,9 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await api.status());
+      const s = await api.status();
+      configureServerTts(s.tts);
+      setStatus(s);
       setError(false);
     } catch {
       setError(true);

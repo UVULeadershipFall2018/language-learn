@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Say, TopBar } from '../components';
-import { hasPortugueseVoice } from '../speech';
+import { voiceAvailable } from '../speech';
 import { useChild } from './KidLayout';
 
 const TILES = [
@@ -18,7 +18,7 @@ export default function KidHome() {
   return (
     <div className="page">
       <TopBar back="/" title={`${child.avatar} ${child.name}`} />
-      {!hasPortugueseVoice() && (
+      {!voiceAvailable() && (
         <p className="banner">
           No Portuguese voice found on this device. Install “Português (Brasil)” in the device’s speech settings.
         </p>

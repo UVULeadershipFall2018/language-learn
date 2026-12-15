@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, type DB } from './db.js';
 import { hashSecret, newSessionId, verifySecret } from './crypto.js';
+import { buildSsml, cachedTts, normalizeTtsText, type Synthesizer } from './tts.js';
 
 export const ACTIVITIES = ['letters', 'syllables', 'tracing', 'words', 'spelling', 'sentences', 'gender'] as const;
 type Activity = (typeof ACTIVITIES)[number];
@@ -20,6 +21,8 @@ export interface AppOptions {
   webDist?: string;
   production?: boolean;
   logger?: boolean;
+  /** Text-to-speech backend (Amazon Polly in production). Omit to disable /api/tts. */
+  tts?: { synth: Synthesizer; voiceKey: string; cacheDir: string | null };
 }
 
 interface SessionRow {
@@ -101,7 +104,42 @@ export async function buildApp(opts: AppOptions) {
     setupRequired: !family(),
     loggedIn: !!req.session,
     parentUnlocked: parentUnlocked(req),
+    tts: !!opts.tts,
   }));
+
+  // ---- text to speech ----
+  const tts = opts.tts ? cachedTts(opts.tts.cacheDir, opts.tts.voiceKey, opts.tts.synth) : null;
+  app.get<{ Querystring: { text: string; slow?: string } }>(
+    '/api/tts',
+    {
+      preHandler: requireLogin,
+      config: { rateLimit: { max: 240, timeWindow: '1 minute' } },
+      schema: {
+        querystring: {
+          type: 'object',
+          required: ['text'],
+          properties: { text: { type: 'string' }, slow: { type: 'string', enum: ['0', '1'] } },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!tts) return reply.code(503).send({ error: 'tts_disabled' });
+      const text = normalizeTtsText(req.query.text);
+      if (!text) return reply.code(400).send({ error: 'invalid_text' });
+      try {
+        const { audio, etag } = await tts(buildSsml(text, req.query.slow === '1'));
+        if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+        return reply
+          .header('Content-Type', 'audio/mpeg')
+          .header('Cache-Control', 'private, max-age=31536000, immutable')
+          .header('ETag', etag)
+          .send(audio);
+      } catch (err) {
+        req.log.error({ err }, 'tts failed');
+        return reply.code(502).send({ error: 'tts_failed' });
+      }
+    },
+  );
 
   app.post<{ Body: { password: string; pin: string } }>(
     '/api/auth/setup',

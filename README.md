@@ -3,7 +3,9 @@
 A family web app that teaches two English-speaking girls (ages 5 and 8) to **read and write Brazilian Portuguese**.
 It focuses on reading and writing, not conversation.
 
-Kid screens are in Portuguese, and the parent area is in English. Audio uses the device's pt-BR text-to-speech voice.
+Kid screens are in Portuguese, and the parent area is in English.
+
+**Voice:** Amazon Polly's natural pt-BR voice (generative *Camila* by default) is served from `/api/tts`, which requires login. Each phrase is synthesized once and cached in `data/tts/`. If Polly isn't configured or fails, the app falls back to the device's built-in voice.
 
 ## Activities
 

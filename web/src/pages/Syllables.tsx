@@ -39,7 +39,7 @@ export default function Syllables() {
     setScore(0);
     setMissed(false);
     setSolved(false);
-    setTimeout(() => speak(r.target), 300);
+    speak(r.target);
   }
 
   function nextRound() {

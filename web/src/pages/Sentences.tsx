@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { record } from '../api';
 import { buildSentenceTiles } from '../activities/sentenceTiles';
 import { CaseToggle, Say, SpeakButton, TopBar, caseOf } from '../components';
 import { SENTENCES, sentenceText } from '../content/sentences';
-import { speak } from '../speech';
+import { preloadSpeech, speak } from '../speech';
 import { useChild } from './KidLayout';
 
 /** Article words get the gender colour so agreement is visible in sentences too. */
@@ -29,6 +29,8 @@ export default function Sentences() {
   const text = sentenceText(sentence);
   const tiles = useMemo(() => buildSentenceTiles(sentence.words), [sentence]);
   const done = placed.length === sentence.words.length;
+
+  useEffect(() => preloadSpeech([text]), [text]);
 
   function tap(tileId: number) {
     if (done || placed.includes(tileId)) return;
