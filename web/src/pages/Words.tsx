@@ -4,7 +4,7 @@ import { buildTiles } from '../activities/wordTiles';
 import { Article, CaseToggle, Noun, Say, SpeakButton, TopBar, caseOf } from '../components';
 import { withArticle } from '../content/gender';
 import { WORDS } from '../content/words';
-import { preloadSpeech, speak } from '../speech';
+import { preloadSpeech, speak, syllableSpeech } from '../speech';
 import { useChild } from './KidLayout';
 
 export default function Words() {
@@ -31,12 +31,12 @@ export default function Words() {
         speak(withArticle(word.word, word.gender));
         record({ childId: child.id, activity: 'words', item: word.word, correct: mistakes === 0 });
       } else {
-        speak(tile.text);
+        speak(syllableSpeech(tile.text));
       }
     } else {
       setMistakes((m) => m + 1);
       setWrong(tileId);
-      speak(tile.text);
+      speak(syllableSpeech(tile.text));
       setTimeout(() => setWrong(null), 500);
     }
   }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { pickVoice, toSpeakable, ttsUrl } from './speech';
+import { pickVoice, syllableSpeech, toSpeakable, ttsUrl } from './speech';
+import { ALPHABET } from './content/alphabet';
+import { SYLLABLE_FAMILIES } from './content/syllables';
 
 const v = (lang: string, name = lang) => ({ lang, name });
 
@@ -20,6 +22,48 @@ describe('toSpeakable', () => {
   it('lowercases including accents', () => {
     expect(toSpeakable('BA')).toBe('ba');
     expect(toSpeakable('JACARÉ')).toBe('jacaré');
+  });
+});
+
+describe('syllableSpeech', () => {
+  it('respells syllables spoken in isolation', () => {
+    expect(syllableSpeech('XO')).toBe('xó');
+    expect(syllableSpeech('TO')).toBe('tó');
+    expect(syllableSpeech('BO')).toBe('bó');
+    expect(syllableSpeech('GO')).toBe('gó');
+    expect(syllableSpeech('BA')).toBe('bá');
+    expect(syllableSpeech('CE')).toBe('cé');
+    expect(syllableSpeech('TI')).toBe('tí');
+    expect(syllableSpeech('BU')).toBe('bu');
+    expect(syllableSpeech('MU')).toBe('muu');
+    expect(syllableSpeech('MA')).toBe('má');
+    expect(syllableSpeech('QUA')).toBe('quá');
+    expect(syllableSpeech('QUI')).toBe('quí');
+  });
+
+  it('handles single vowels', () => {
+    expect(syllableSpeech('A')).toBe('a');
+    expect(syllableSpeech('E')).toBe('é');
+    expect(syllableSpeech('I')).toBe('i');
+    expect(syllableSpeech('O')).toBe('ó');
+    expect(syllableSpeech('U')).toBe('u');
+  });
+
+  it('leaves whole words unchanged apart from lowercasing', () => {
+    expect(syllableSpeech('BOLA')).toBe('bola');
+    expect(syllableSpeech('JACARÉ')).toBe('jacaré');
+  });
+
+  it('never produces ú or lone í, and stresses every consonant syllable', () => {
+    const sounds = [...SYLLABLE_FAMILIES.flatMap((f) => f.syllables), ...ALPHABET.flatMap((l) => l.sounds)];
+    for (const s of sounds) {
+      const out = syllableSpeech(s);
+      expect(out).not.toContain('ú');
+      expect(out).not.toBe('í');
+      if (!/^[aeiou]$/i.test(s)) {
+        expect(/[áéíóu]$/.test(out) || out === 'muu').toBe(true);
+      }
+    }
   });
 });
 

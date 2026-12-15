@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { record } from '../api';
 import { Article, CaseToggle, Say, TopBar, caseOf } from '../components';
 import { ALPHABET, type LetterInfo } from '../content/alphabet';
-import { speak, speakSequence } from '../speech';
+import { speak, speakSequence, syllableSpeech } from '../speech';
 import { withArticle } from '../content/gender';
 import { useChild } from './KidLayout';
 
@@ -15,7 +15,7 @@ export default function Letters() {
   const letters = vowelsOnly ? ALPHABET.filter((l) => l.isVowel) : ALPHABET;
 
   const sayLetter = (l: LetterInfo) =>
-    speakSequence([l.name, ...(l.note ? [l.note] : []), ...(l.sounds.length ? [l.sounds.join(', ')] : []), withArticle(l.word, l.gender)]);
+    speakSequence([l.name, ...(l.note ? [l.note] : []), ...(l.sounds.length ? [l.sounds.map(syllableSpeech).join(', ')] : []), withArticle(l.word, l.gender)]);
 
   function choose(l: LetterInfo) {
     setSelected(l);
@@ -47,7 +47,7 @@ export default function Letters() {
           {selected.sounds.length > 0 && (
             <div className="sound-row">
               {selected.sounds.map((snd) => (
-                <button key={snd} className="chip" onClick={(e) => { e.stopPropagation(); speak(snd); }}>
+                <button key={snd} className="chip" onClick={(e) => { e.stopPropagation(); speak(syllableSpeech(snd)); }}>
                   {caseOf(snd, lower)}
                 </button>
               ))}

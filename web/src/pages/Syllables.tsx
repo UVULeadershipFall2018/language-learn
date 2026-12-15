@@ -3,7 +3,7 @@ import { record } from '../api';
 import { shuffle } from '../activities/wordTiles';
 import { CaseToggle, Say, SpeakButton, Stars, TopBar, caseOf } from '../components';
 import { SYLLABLE_FAMILIES, type SyllableFamily } from '../content/syllables';
-import { speak } from '../speech';
+import { speak, syllableSpeech } from '../speech';
 import { useChild } from './KidLayout';
 
 const ROUNDS = 5;
@@ -39,7 +39,7 @@ export default function Syllables() {
     setScore(0);
     setMissed(false);
     setSolved(false);
-    speak(r.target);
+    speak(syllableSpeech(r.target));
   }
 
   function nextRound() {
@@ -53,7 +53,7 @@ export default function Syllables() {
     setRoundNo((n) => n + 1);
     setMissed(false);
     setSolved(false);
-    speak(r.target);
+    speak(syllableSpeech(r.target));
   }
 
   function answer(option: string) {
@@ -95,7 +95,7 @@ export default function Syllables() {
           <Say text="Toque e escute.">Toque e escute.</Say>
           <div className="syllable-row">
             {family.syllables.map((s) => (
-              <button key={s} className="syllable-tile pop-in" onClick={() => speak(s)}>
+              <button key={s} className="syllable-tile pop-in" onClick={() => speak(syllableSpeech(s))}>
                 {caseOf(s, lower)}
               </button>
             ))}
@@ -108,7 +108,7 @@ export default function Syllables() {
         <>
           <Say text="Qual sílaba você ouviu?">Qual sílaba você ouviu?</Say>
           <div className="quiz-head">
-            <SpeakButton text={round.target} big />
+            <SpeakButton text={syllableSpeech(round.target)} big />
             <span className="muted">{roundNo} / {ROUNDS}</span>
           </div>
           <div className="syllable-row">

@@ -20,6 +20,26 @@ export function toSpeakable(text: string): string {
   return text.toLocaleLowerCase('pt-BR');
 }
 
+/**
+ * Respell a syllable spoken in isolation so Polly stresses it as a Portuguese syllable
+ * instead of reading it as English letters ("xo" -> "ecks-oh") or a Greek letter ("mu").
+ * An accent forces a stressed syllable, but the -ú form would sound wrong so final u stays plain;
+ * "mu" needs a doubled vowel to avoid being read as the Greek letter mu.
+ */
+export function syllableSpeech(s: string): string {
+  const t = s.toLocaleLowerCase('pt-BR');
+  if (t === 'mu') return 'muu';
+  if (/^[aeiou]$/.test(t)) {
+    const vowels: Record<string, string> = { a: 'a', e: 'é', i: 'i', o: 'ó', u: 'u' };
+    return vowels[t];
+  }
+  if (t.length >= 2 && t.length <= 3 && /^(qu|[a-zç])?[aeiou]$/.test(t)) {
+    const vowels: Record<string, string> = { a: 'á', e: 'é', i: 'í', o: 'ó', u: 'u' };
+    return t.slice(0, -1) + vowels[t[t.length - 1]];
+  }
+  return t;
+}
+
 const synth = (): SpeechSynthesis | null =>
   typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
 

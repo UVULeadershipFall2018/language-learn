@@ -4,7 +4,7 @@ import { buildLetterTiles, completedSyllable } from '../activities/spellTiles';
 import { Article, CaseToggle, Noun, Say, SpeakButton, TopBar, caseOf } from '../components';
 import { withArticle } from '../content/gender';
 import { WORDS } from '../content/words';
-import { preloadSpeech, speak, speakSequence } from '../speech';
+import { preloadSpeech, speak, speakSequence, syllableSpeech } from '../speech';
 import { useChild } from './KidLayout';
 
 /** Sound out a word and spell it letter by letter. */
@@ -21,12 +21,12 @@ export default function Spelling() {
   const tiles = useMemo(() => buildLetterTiles(word.word), [word]);
   const done = placed.length === letters.length;
 
-  const soundOut = () => speakSequence([...word.syllables, word.word], { rate: 0.6 });
+  const soundOut = () => speakSequence([...word.syllables.map(syllableSpeech), word.word], { rate: 0.6 });
 
   useEffect(() => {
     preloadSpeech([withArticle(word.word, word.gender)]);
-    preloadSpeech([...word.syllables, word.word], true);
-    preloadSpeech([word.syllables.join(', '), withArticle(word.word, word.gender)]);
+    preloadSpeech([...word.syllables.map(syllableSpeech), word.word], true);
+    preloadSpeech([word.syllables.map(syllableSpeech).join(', '), withArticle(word.word, word.gender)]);
   }, [word]);
 
   function tap(tileId: number) {
@@ -42,12 +42,12 @@ export default function Spelling() {
     const next = [...placed, tileId];
     setPlaced(next);
     if (next.length === letters.length) {
-      speakSequence([word.syllables.join(', '), withArticle(word.word, word.gender)]);
+      speakSequence([word.syllables.map(syllableSpeech).join(', '), withArticle(word.word, word.gender)]);
       record({ childId: child.id, activity: 'spelling', item: word.word, correct: mistakes === 0 });
       return;
     }
     const syl = completedSyllable(word.syllables, next.length);
-    if (syl >= 0) speak(word.syllables[syl]);
+    if (syl >= 0) speak(syllableSpeech(word.syllables[syl]));
   }
 
   function go(delta: number) {
