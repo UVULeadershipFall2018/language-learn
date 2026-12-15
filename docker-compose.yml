@@ -1,0 +1,26 @@
+# Production stack. The app image is built by GitHub Actions and pulled from GHCR.
+services:
+  app:
+    image: ${APP_IMAGE:-ghcr.io/uvuleadershipfall2018/language-learn:latest}
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    expose:
+      - "3000"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+volumes:
+  caddy_data:
+  caddy_config:

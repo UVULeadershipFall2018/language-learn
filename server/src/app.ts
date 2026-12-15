@@ -1,0 +1,335 @@
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import cookie from '@fastify/cookie';
+import fastifyStatic from '@fastify/static';
+import rateLimit from '@fastify/rate-limit';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openDb, type DB } from './db.js';
+import { hashSecret, newSessionId, verifySecret } from './crypto.js';
+
+export const ACTIVITIES = ['letters', 'syllables', 'tracing', 'words', 'spelling', 'sentences', 'gender'] as const;
+type Activity = (typeof ACTIVITIES)[number];
+
+const SESSION_DAYS = 30;
+const PARENT_UNLOCK_MINUTES = 15;
+const COOKIE = 'sid';
+
+export interface AppOptions {
+  dbPath: string;
+  webDist?: string;
+  production?: boolean;
+  logger?: boolean;
+}
+
+interface SessionRow {
+  id: string;
+  expires_at: string;
+  parent_unlocked_until: string | null;
+}
+
+interface ChildRow {
+  id: number;
+  name: string;
+  avatar: string;
+  created_at: string;
+}
+
+const toChild = (r: ChildRow) => ({ id: r.id, name: r.name, avatar: r.avatar, createdAt: r.created_at });
+const nowIso = () => new Date().toISOString();
+const addMs = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    session: SessionRow | null;
+  }
+}
+
+export async function buildApp(opts: AppOptions) {
+  const db: DB = openDb(opts.dbPath);
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: true });
+  app.addHook('onClose', async () => db.close());
+
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+
+  const strictLimit = { rateLimit: { max: 10, timeWindow: '1 minute' } };
+
+  app.decorateRequest('session', null);
+  app.addHook('onRequest', async (req) => {
+    const sid = req.cookies[COOKIE];
+    if (!sid) return;
+    const row = db
+      .prepare('SELECT id, expires_at, parent_unlocked_until FROM sessions WHERE id = ?')
+      .get(sid) as SessionRow | undefined;
+    if (row && row.expires_at > nowIso()) req.session = row;
+  });
+
+  const parentUnlocked = (req: FastifyRequest) =>
+    !!req.session?.parent_unlocked_until && req.session.parent_unlocked_until > nowIso();
+
+  const requireLogin = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!req.session) return reply.code(401).send({ error: 'unauthorized' });
+  };
+  const requireParent = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!req.session) return reply.code(401).send({ error: 'unauthorized' });
+    if (!parentUnlocked(req)) return reply.code(403).send({ error: 'parent_locked' });
+  };
+
+  const startSession = (reply: FastifyReply) => {
+    const id = newSessionId();
+    db.prepare('INSERT INTO sessions (id, expires_at) VALUES (?, ?)').run(id, addMs(SESSION_DAYS * 864e5));
+    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(nowIso());
+    reply.setCookie(COOKIE, id, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      secure: !!opts.production,
+      maxAge: SESSION_DAYS * 86400,
+    });
+  };
+
+  const family = () =>
+    db.prepare('SELECT password_hash, pin_hash FROM family WHERE id = 1').get() as
+      | { password_hash: string; pin_hash: string }
+      | undefined;
+
+  // ---- health & auth ----
+  app.get('/api/health', async () => ({ ok: true }));
+
+  app.get('/api/auth/status', async (req) => ({
+    setupRequired: !family(),
+    loggedIn: !!req.session,
+    parentUnlocked: parentUnlocked(req),
+  }));
+
+  app.post<{ Body: { password: string; pin: string } }>(
+    '/api/auth/setup',
+    {
+      config: strictLimit,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['password', 'pin'],
+          additionalProperties: false,
+          properties: {
+            password: { type: 'string', minLength: 8, maxLength: 200 },
+            pin: { type: 'string', pattern: '^[0-9]{4,6}$' },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (family()) return reply.code(409).send({ error: 'already_setup' });
+      db.prepare('INSERT INTO family (id, password_hash, pin_hash) VALUES (1, ?, ?)').run(
+        hashSecret(req.body.password),
+        hashSecret(req.body.pin),
+      );
+      startSession(reply);
+      return { ok: true };
+    },
+  );
+
+  app.post<{ Body: { password: string } }>(
+    '/api/auth/login',
+    {
+      config: strictLimit,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['password'],
+          properties: { password: { type: 'string', maxLength: 200 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const f = family();
+      if (!f || !verifySecret(req.body.password, f.password_hash)) {
+        return reply.code(401).send({ error: 'invalid_password' });
+      }
+      startSession(reply);
+      return { ok: true };
+    },
+  );
+
+  app.post('/api/auth/logout', async (req, reply) => {
+    if (req.session) db.prepare('DELETE FROM sessions WHERE id = ?').run(req.session.id);
+    reply.clearCookie(COOKIE, { path: '/' });
+    return { ok: true };
+  });
+
+  app.post<{ Body: { pin: string } }>(
+    '/api/parent/verify',
+    {
+      config: strictLimit,
+      preHandler: requireLogin,
+      schema: {
+        body: { type: 'object', required: ['pin'], properties: { pin: { type: 'string', maxLength: 10 } } },
+      },
+    },
+    async (req, reply) => {
+      const f = family();
+      if (!f || !verifySecret(req.body.pin, f.pin_hash)) return reply.code(401).send({ error: 'invalid_pin' });
+      db.prepare('UPDATE sessions SET parent_unlocked_until = ? WHERE id = ?').run(
+        addMs(PARENT_UNLOCK_MINUTES * 60e3),
+        req.session!.id,
+      );
+      return { ok: true };
+    },
+  );
+
+  app.post('/api/parent/lock', { preHandler: requireLogin }, async (req) => {
+    db.prepare('UPDATE sessions SET parent_unlocked_until = NULL WHERE id = ?').run(req.session!.id);
+    return { ok: true };
+  });
+
+  // ---- children ----
+  const childBody = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      name: { type: 'string', minLength: 1, maxLength: 40 },
+      avatar: { type: 'string', minLength: 1, maxLength: 16 },
+    },
+  } as const;
+  const idParams = {
+    type: 'object',
+    required: ['id'],
+    properties: { id: { type: 'integer', minimum: 1 } },
+  } as const;
+
+  const getChild = (id: number) =>
+    db.prepare('SELECT id, name, avatar, created_at FROM children WHERE id = ?').get(id) as ChildRow | undefined;
+
+  app.get('/api/children', { preHandler: requireLogin }, async () =>
+    (db.prepare('SELECT id, name, avatar, created_at FROM children ORDER BY id').all() as ChildRow[]).map(toChild),
+  );
+
+  app.post<{ Body: { name: string; avatar: string } }>(
+    '/api/children',
+    { preHandler: requireParent, schema: { body: { ...childBody, required: ['name', 'avatar'] } } },
+    async (req, reply) => {
+      const name = req.body.name.trim();
+      if (!name) return reply.code(400).send({ error: 'invalid_name' });
+      const info = db.prepare('INSERT INTO children (name, avatar) VALUES (?, ?)').run(name, req.body.avatar);
+      return reply.code(201).send(toChild(getChild(Number(info.lastInsertRowid))!));
+    },
+  );
+
+  app.patch<{ Params: { id: number }; Body: { name?: string; avatar?: string } }>(
+    '/api/children/:id',
+    { preHandler: requireParent, schema: { params: idParams, body: childBody } },
+    async (req, reply) => {
+      const existing = getChild(req.params.id);
+      if (!existing) return reply.code(404).send({ error: 'not_found' });
+      const name = req.body.name?.trim() || existing.name;
+      const avatar = req.body.avatar ?? existing.avatar;
+      db.prepare('UPDATE children SET name = ?, avatar = ? WHERE id = ?').run(name, avatar, existing.id);
+      return toChild(getChild(existing.id)!);
+    },
+  );
+
+  app.delete<{ Params: { id: number } }>(
+    '/api/children/:id',
+    { preHandler: requireParent, schema: { params: idParams } },
+    async (req, reply) => {
+      const info = db.prepare('DELETE FROM children WHERE id = ?').run(req.params.id);
+      if (!info.changes) return reply.code(404).send({ error: 'not_found' });
+      return { ok: true };
+    },
+  );
+
+  // ---- attempts & progress ----
+  app.post<{
+    Body: { childId: number; activity: Activity; item: string; correct?: boolean | null; score?: number | null };
+  }>(
+    '/api/attempts',
+    {
+      preHandler: requireLogin,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['childId', 'activity', 'item'],
+          additionalProperties: false,
+          properties: {
+            childId: { type: 'integer', minimum: 1 },
+            activity: { type: 'string', enum: [...ACTIVITIES] },
+            item: { type: 'string', minLength: 1, maxLength: 80 },
+            correct: { type: ['boolean', 'null'] },
+            score: { type: ['number', 'null'], minimum: 0, maximum: 1 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const b = req.body;
+      if (!getChild(b.childId)) return reply.code(404).send({ error: 'not_found' });
+      const correct = b.correct === undefined || b.correct === null ? null : b.correct ? 1 : 0;
+      const info = db
+        .prepare('INSERT INTO attempts (child_id, activity, item, correct, score) VALUES (?, ?, ?, ?, ?)')
+        .run(b.childId, b.activity, b.item, correct, b.score ?? null);
+      return reply.code(201).send({ id: Number(info.lastInsertRowid) });
+    },
+  );
+
+  app.get<{ Params: { id: number } }>(
+    '/api/children/:id/progress',
+    { preHandler: requireLogin, schema: { params: idParams } },
+    async (req, reply) => {
+      const child = getChild(req.params.id);
+      if (!child) return reply.code(404).send({ error: 'not_found' });
+
+      const totals: Record<string, { attempts: number; correct: number; avgScore: number | null }> = {};
+      for (const a of ACTIVITIES) totals[a] = { attempts: 0, correct: 0, avgScore: null };
+      const totalRows = db
+        .prepare(
+          `SELECT activity, COUNT(*) AS attempts, COALESCE(SUM(correct), 0) AS correct, AVG(score) AS avgScore
+           FROM attempts WHERE child_id = ? GROUP BY activity`,
+        )
+        .all(child.id) as { activity: Activity; attempts: number; correct: number; avgScore: number | null }[];
+      for (const r of totalRows) totals[r.activity] = { attempts: r.attempts, correct: r.correct, avgScore: r.avgScore };
+
+      const recent = (
+        db
+          .prepare(
+            `SELECT activity, item, correct, score, created_at FROM attempts
+             WHERE child_id = ? ORDER BY created_at DESC, id DESC LIMIT 20`,
+          )
+          .all(child.id) as { activity: string; item: string; correct: number | null; score: number | null; created_at: string }[]
+      ).map((r) => ({
+        activity: r.activity,
+        item: r.item,
+        correct: r.correct === null ? null : r.correct === 1,
+        score: r.score,
+        createdAt: r.created_at,
+      }));
+
+      const items = db
+        .prepare(
+          `SELECT activity, item, COUNT(*) AS attempts,
+                  AVG(correct * 1.0) AS correctRate, AVG(score) AS avgScore
+           FROM attempts WHERE child_id = ?
+           GROUP BY activity, item
+           ORDER BY correctRate IS NULL, correctRate ASC, attempts DESC
+           LIMIT 50`,
+        )
+        .all(child.id);
+
+      return { child: { id: child.id, name: child.name, avatar: child.avatar }, totals, recent, items };
+    },
+  );
+
+  // ---- static web app ----
+  const webDist = opts.webDist ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+  const hasWeb = existsSync(resolve(webDist, 'index.html'));
+  if (hasWeb) await app.register(fastifyStatic, { root: webDist, wildcard: false });
+
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith('/api') || req.method !== 'GET' || !hasWeb) {
+      return reply.code(404).send({ error: 'not_found' });
+    }
+    return reply.sendFile('index.html');
+  });
+
+  return app;
+}

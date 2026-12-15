@@ -1,0 +1,79 @@
+export type Activity = 'letters' | 'syllables' | 'tracing' | 'words' | 'spelling' | 'sentences' | 'gender';
+
+export interface Child {
+  id: number;
+  name: string;
+  avatar: string;
+  createdAt: string;
+}
+
+export interface AuthStatus {
+  setupRequired: boolean;
+  loggedIn: boolean;
+  parentUnlocked: boolean;
+}
+
+export interface Progress {
+  child: { id: number; name: string; avatar: string };
+  totals: Record<Activity, { attempts: number; correct: number; avgScore: number | null }>;
+  recent: { activity: Activity; item: string; correct: boolean | null; score: number | null; createdAt: string }[];
+  items: { activity: Activity; item: string; attempts: number; correctRate: number | null; avgScore: number | null }[];
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+  ) {
+    super(code);
+  }
+}
+
+let onUnauthorized: () => void = () => {};
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn;
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    credentials: 'include',
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && !url.startsWith('/api/auth/') && !url.startsWith('/api/parent/verify')) {
+      onUnauthorized();
+    }
+    throw new ApiError(res.status, (data as { error?: string }).error ?? 'error');
+  }
+  return data as T;
+}
+
+export const api = {
+  status: () => request<AuthStatus>('GET', '/api/auth/status'),
+  setup: (password: string, pin: string) => request('POST', '/api/auth/setup', { password, pin }),
+  login: (password: string) => request('POST', '/api/auth/login', { password }),
+  logout: () => request('POST', '/api/auth/logout'),
+  verifyPin: (pin: string) => request('POST', '/api/parent/verify', { pin }),
+  lock: () => request('POST', '/api/parent/lock'),
+  children: () => request<Child[]>('GET', '/api/children'),
+  addChild: (name: string, avatar: string) => request<Child>('POST', '/api/children', { name, avatar }),
+  updateChild: (id: number, patch: { name?: string; avatar?: string }) =>
+    request<Child>('PATCH', `/api/children/${id}`, patch),
+  deleteChild: (id: number) => request('DELETE', `/api/children/${id}`),
+  progress: (id: number) => request<Progress>('GET', `/api/children/${id}/progress`),
+  recordAttempt: (a: {
+    childId: number;
+    activity: Activity;
+    item: string;
+    correct?: boolean | null;
+    score?: number | null;
+  }) => request<{ id: number }>('POST', '/api/attempts', a),
+};
+
+/** Fire-and-forget attempt logging: never breaks an activity. */
+export function record(a: Parameters<typeof api.recordAttempt>[0]) {
+  api.recordAttempt(a).catch((e) => console.warn('Could not record attempt', e));
+}

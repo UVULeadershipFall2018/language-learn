@@ -1,0 +1,232 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { api, ApiError, type Activity, type Child, type Progress } from '../api';
+import { AVATARS } from '../config';
+import { hasPortugueseVoice } from '../speech';
+
+const ACTIVITY_LABELS: Record<Activity, string> = {
+  letters: 'Letters (Letras)',
+  syllables: 'Syllables (Sílabas)',
+  tracing: 'Writing (Escrever)',
+  words: 'Build words (Palavras)',
+  spelling: 'Spelling (Soletrar)',
+  sentences: 'Sentences (Frases)',
+  gender: 'Gender O/A (O ou A?)',
+};
+
+const pct = (n: number | null) => (n === null ? '—' : `${Math.round(n * 100)}%`);
+
+function PinGate({ onUnlocked }: { onUnlocked: () => void }) {
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.verifyPin(pin);
+      onUnlocked();
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 401 ? 'Wrong PIN.' : 'Could not verify. Try again.');
+      setPin('');
+    }
+  }
+  return (
+    <form className="card form" onSubmit={submit}>
+      <h2>Parent area</h2>
+      <label>
+        Parent PIN
+        <input inputMode="numeric" type="password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus />
+      </label>
+      {error && <p className="error">{error}</p>}
+      <button className="btn primary" type="submit">Unlock</button>
+    </form>
+  );
+}
+
+function ChildEditor({ initial, onSave, onCancel }: {
+  initial?: Child;
+  onSave: (name: string, avatar: string) => Promise<void>;
+  onCancel?: () => void;
+}) {
+  const [name, setName] = useState(initial?.name ?? '');
+  const [avatar, setAvatar] = useState(initial?.avatar ?? AVATARS[0]);
+  const [error, setError] = useState('');
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return setError('Enter a name.');
+    try {
+      await onSave(name.trim(), avatar);
+      if (!initial) setName('');
+      setError('');
+    } catch {
+      setError('Could not save.');
+    }
+  }
+  return (
+    <form className="child-editor" onSubmit={submit}>
+      <input placeholder="Name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="avatar-picker">
+        {AVATARS.map((a) => (
+          <button type="button" key={a} className={a === avatar ? 'chip active' : 'chip'} onClick={() => setAvatar(a)}>
+            {a}
+          </button>
+        ))}
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="row">
+        <button className="btn primary" type="submit">{initial ? 'Save' : 'Add child'}</button>
+        {onCancel && <button className="btn" type="button" onClick={onCancel}>Cancel</button>}
+      </div>
+    </form>
+  );
+}
+
+function ProgressView({ childId }: { childId: number }) {
+  const [p, setP] = useState<Progress | null>(null);
+  useEffect(() => {
+    api.progress(childId).then(setP).catch(() => setP(null));
+  }, [childId]);
+  if (!p) return <p className="muted">Loading progress…</p>;
+  const weak = p.items.filter((i) => i.correctRate !== null && i.correctRate < 1).slice(0, 10);
+  return (
+    <div className="progress">
+      <table>
+        <thead>
+          <tr><th>Activity</th><th>Attempts</th><th>Correct</th><th>Avg writing score</th></tr>
+        </thead>
+        <tbody>
+          {(Object.keys(ACTIVITY_LABELS) as Activity[]).map((a) => {
+            const t = p.totals[a];
+            return (
+              <tr key={a}>
+                <td>{ACTIVITY_LABELS[a]}</td>
+                <td>{t.attempts}</td>
+                <td>{a === 'letters' || a === 'tracing' ? '—' : t.correct}</td>
+                <td>{a === 'tracing' ? pct(t.avgScore) : '—'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <h4>Needs practice</h4>
+      {weak.length === 0 ? (
+        <p className="muted">Nothing yet.</p>
+      ) : (
+        <ul className="pill-list">
+          {weak.map((i) => (
+            <li key={`${i.activity}-${i.item}`}>
+              {i.item} <span className="muted">({i.activity}, {pct(i.correctRate)} of {i.attempts})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h4>Recent activity</h4>
+      {p.recent.length === 0 ? (
+        <p className="muted">No activity yet.</p>
+      ) : (
+        <ul className="recent">
+          {p.recent.map((r, i) => (
+            <li key={i}>
+              <span>{new Date(r.createdAt).toLocaleString()}</span> · {r.activity} · <strong>{r.item}</strong>
+              {r.correct !== null && (r.correct ? ' ✅' : ' ❌')}
+              {r.score !== null && ` ${pct(r.score)}`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<void> }) {
+  const [unlocked, setUnlocked] = useState<boolean | null>(null);
+  const [children, setChildren] = useState<Child[]>([]);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const navigate = useNavigate();
+
+  const load = useCallback(async () => {
+    const s = await api.status();
+    setUnlocked(s.parentUnlocked);
+    if (s.parentUnlocked) setChildren(await api.children());
+  }, []);
+
+  useEffect(() => {
+    load().catch(() => setUnlocked(false));
+  }, [load]);
+
+  // Parent unlock expires server-side; on 403 re-show the PIN gate.
+  const guard = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) setUnlocked(false);
+      throw err;
+    }
+    await load();
+  };
+
+  return (
+    <div className="page parent">
+      <header className="topbar">
+        <Link to="/" className="back" aria-label="Back">⬅️</Link>
+        <h1>Parent area</h1>
+        <div className="topbar-right" />
+      </header>
+      {unlocked === false && <PinGate onUnlocked={load} />}
+      {unlocked && (
+        <>
+          {!hasPortugueseVoice() && (
+            <p className="banner">
+              No Portuguese voice found on this device. On iPad: Settings → Accessibility → Spoken Content → Voices →
+              Portuguese (Brazil).
+            </p>
+          )}
+          <section className="card">
+            <h2>Children</h2>
+            {children.map((c) => (
+              <div key={c.id} className="child-row">
+                {editing === c.id ? (
+                  <ChildEditor
+                    initial={c}
+                    onSave={(name, avatar) => guard(() => api.updateChild(c.id, { name, avatar })).then(() => setEditing(null))}
+                    onCancel={() => setEditing(null)}
+                  />
+                ) : (
+                  <>
+                    <span className="child-name">{c.avatar} {c.name}</span>
+                    <div className="row">
+                      <button className="btn small" onClick={() => setViewing(viewing === c.id ? null : c.id)}>
+                        {viewing === c.id ? 'Hide progress' : 'Progress'}
+                      </button>
+                      <button className="btn small" onClick={() => setEditing(c.id)}>Edit</button>
+                      <button
+                        className="btn small danger"
+                        onClick={() => {
+                          if (confirm(`Delete ${c.name} and all of their progress?`)) guard(() => api.deleteChild(c.id));
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                    {viewing === c.id && <ProgressView childId={c.id} />}
+                  </>
+                )}
+              </div>
+            ))}
+            <h3>Add a child</h3>
+            <ChildEditor onSave={(name, avatar) => guard(() => api.addChild(name, avatar))} />
+          </section>
+          <div className="row">
+            <button className="btn" onClick={() => api.lock().then(() => navigate('/'))}>🔒 Lock & back to kids</button>
+            <button
+              className="btn danger"
+              onClick={() => api.logout().then(onLoggedOut).then(() => navigate('/login'))}
+            >
+              Sign out of this device
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
