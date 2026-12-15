@@ -16,11 +16,15 @@ const wordCase = (w: string, i: number, lower: boolean) => {
 
 const articleClass = (w: string) => (w === 'O' || w === 'UM' ? ' masc' : w === 'A' || w === 'UMA' ? ' fem' : '');
 
+const directKey = (childId: number) => `ll-frases-direct-${childId}`;
+
 export default function Sentences() {
   const child = useChild();
   const [lower, setLower] = useState(false);
   const [index, setIndex] = useState(0);
-  const [mode, setMode] = useState<'read' | 'build'>('read');
+  // "Direct" skips the read step: the puzzle starts with no preview of the word order.
+  const [direct, setDirect] = useState(() => localStorage.getItem(directKey(child.id)) === '1');
+  const [mode, setMode] = useState<'read' | 'build'>(direct ? 'build' : 'read');
   const [placed, setPlaced] = useState<number[]>([]);
   const [mistakes, setMistakes] = useState(0);
   const [wrong, setWrong] = useState<number | null>(null);
@@ -56,7 +60,15 @@ export default function Sentences() {
     setIndex((i) => (i + delta + SENTENCES.length) % SENTENCES.length);
     setPlaced([]);
     setMistakes(0);
-    setMode('read');
+    setMode(direct ? 'build' : 'read');
+  }
+
+  function chooseDirect(on: boolean) {
+    setDirect(on);
+    localStorage.setItem(directKey(child.id), on ? '1' : '0');
+    setPlaced([]);
+    setMistakes(0);
+    setMode(on ? 'build' : 'read');
   }
 
   function startBuild() {
@@ -68,6 +80,10 @@ export default function Sentences() {
   return (
     <div className="page">
       <TopBar back={`/kid/${child.id}`} title="Frases" right={<CaseToggle lower={lower} onChange={setLower} />} />
+      <div className="chips">
+        <button className={!direct ? 'chip active' : 'chip'} onClick={() => chooseDirect(false)}>👀 Ver primeiro</button>
+        <button className={direct ? 'chip active' : 'chip'} onClick={() => chooseDirect(true)}>🧩 Direto</button>
+      </div>
       <div className="word-picture">
         <span className={done ? 'emoji-big bounce' : 'emoji-big'}>{sentence.emoji}</span>
         <SpeakButton text={text} big />
@@ -90,7 +106,9 @@ export default function Sentences() {
 
       {mode === 'build' && (
         <>
-          <Say text="Monte a frase.">Monte a frase.</Say>
+          <Say text={direct ? 'Escute e monte a frase.' : 'Monte a frase.'}>
+            {direct ? 'Escute e monte a frase.' : 'Monte a frase.'}
+          </Say>
           <div className="sentence slots-sentence">
             {sentence.words.map((w, i) => (
               <div key={i} className={i < placed.length ? `sentence-slot filled pop-in${articleClass(w)}` : 'sentence-slot'}>
