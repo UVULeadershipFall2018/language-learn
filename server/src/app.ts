@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb, type DB } from './db.js';
 import { hashSecret, newSessionId, verifySecret } from './crypto.js';
 import { DEVICE_VOICE, VOICES, buildSsml, cachedTts, findVoice, normalizeTtsText, type Synthesizer } from './tts.js';
+import { LEVELED, applyResult, type LevelState } from './levels.js';
 
 export const ACTIVITIES = ['letters', 'syllables', 'tracing', 'words', 'spelling', 'sentences', 'gender'] as const;
 type Activity = (typeof ACTIVITIES)[number];
@@ -311,8 +312,24 @@ export async function buildApp(opts: AppOptions) {
   );
 
   // ---- attempts & progress ----
+  const levelState = (row: { level: number; progress: number } | undefined, cfg: { max: number; toAdvance: number }): LevelState =>
+    row ? { level: row.level, progress: row.progress, toAdvance: cfg.toAdvance, max: cfg.max } : { level: 1, progress: 0, toAdvance: cfg.toAdvance, max: cfg.max };
+
+  const getLevels = (childId: number): Record<string, LevelState> => {
+    const rows = db
+      .prepare('SELECT activity, level, progress FROM child_levels WHERE child_id = ?')
+      .all(childId) as { activity: string; level: number; progress: number }[];
+    const byActivity = new Map(rows.map((r) => [r.activity, r]));
+    const out: Record<string, LevelState> = {};
+    for (const [activity, cfg] of Object.entries(LEVELED)) {
+      const row = byActivity.get(activity);
+      out[activity] = levelState(row && { level: row.level, progress: row.progress }, cfg);
+    }
+    return out;
+  };
+
   app.post<{
-    Body: { childId: number; activity: Activity; item: string; correct?: boolean | null; score?: number | null };
+    Body: { childId: number; activity: Activity; item: string; correct?: boolean | null; score?: number | null; level?: number };
   }>(
     '/api/attempts',
     {
@@ -328,6 +345,7 @@ export async function buildApp(opts: AppOptions) {
             item: { type: 'string', minLength: 1, maxLength: 80 },
             correct: { type: ['boolean', 'null'] },
             score: { type: ['number', 'null'], minimum: 0, maximum: 1 },
+            level: { type: 'integer', minimum: 1, maximum: 20 },
           },
         },
       },
@@ -336,10 +354,65 @@ export async function buildApp(opts: AppOptions) {
       const b = req.body;
       if (!getChild(b.childId)) return reply.code(404).send({ error: 'not_found' });
       const correct = b.correct === undefined || b.correct === null ? null : b.correct ? 1 : 0;
-      const info = db
-        .prepare('INSERT INTO attempts (child_id, activity, item, correct, score) VALUES (?, ?, ?, ?, ?)')
-        .run(b.childId, b.activity, b.item, correct, b.score ?? null);
-      return reply.code(201).send({ id: Number(info.lastInsertRowid) });
+      const attemptLevel = b.level ?? null;
+      const cfg = attemptLevel === null ? undefined : LEVELED[b.activity];
+
+      const result = db.transaction(() => {
+        const info = db
+          .prepare('INSERT INTO attempts (child_id, activity, item, correct, score, level) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(b.childId, b.activity, b.item, correct, b.score ?? null, attemptLevel);
+        const id = Number(info.lastInsertRowid);
+        if (!cfg || attemptLevel === null) return { id, level: undefined };
+        const row = db
+          .prepare('SELECT level, progress FROM child_levels WHERE child_id = ? AND activity = ?')
+          .get(b.childId, b.activity) as { level: number; progress: number } | undefined;
+        const current = levelState(row, cfg);
+        const next = applyResult(current, cfg, attemptLevel, correct === null ? null : correct === 1);
+        db.prepare(
+          `INSERT INTO child_levels (child_id, activity, level, progress) VALUES (?, ?, ?, ?)
+           ON CONFLICT(child_id, activity) DO UPDATE SET level = excluded.level, progress = excluded.progress, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+        ).run(b.childId, b.activity, next.level, next.progress);
+        return {
+          id,
+          level: { level: next.level, progress: next.progress, toAdvance: cfg.toAdvance, max: cfg.max, leveledUp: next.leveledUp },
+        };
+      })();
+
+      return reply.code(201).send(result.level ? { id: result.id, level: result.level } : { id: result.id });
+    },
+  );
+
+  // ---- levels ----
+  app.get<{ Params: { id: number } }>(
+    '/api/children/:id/levels',
+    { preHandler: requireLogin, schema: { params: idParams } },
+    async (req, reply) => {
+      if (!getChild(req.params.id)) return reply.code(404).send({ error: 'not_found' });
+      return getLevels(req.params.id);
+    },
+  );
+
+  app.put<{ Params: { id: number; activity: string }; Body: { level: number } }>(
+    '/api/children/:id/levels/:activity',
+    {
+      preHandler: requireParent,
+      schema: {
+        params: { type: 'object', required: ['id', 'activity'], properties: { id: { type: 'integer', minimum: 1 }, activity: { type: 'string' } } },
+        body: { type: 'object', required: ['level'], additionalProperties: false, properties: { level: { type: 'integer' } } },
+      },
+    },
+    async (req, reply) => {
+      const cfg = Object.hasOwn(LEVELED, req.params.activity) ? LEVELED[req.params.activity] : undefined;
+      if (!cfg) return reply.code(400).send({ error: 'invalid_activity' });
+      const level = req.body.level;
+      if (level < 1 || level > cfg.max) return reply.code(400).send({ error: 'invalid_level' });
+      const child = getChild(req.params.id);
+      if (!child) return reply.code(404).send({ error: 'not_found' });
+      db.prepare(
+        `INSERT INTO child_levels (child_id, activity, level, progress) VALUES (?, ?, ?, 0)
+         ON CONFLICT(child_id, activity) DO UPDATE SET level = excluded.level, progress = excluded.progress, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+      ).run(child.id, req.params.activity, level);
+      return getLevels(child.id)[req.params.activity];
     },
   );
 
@@ -386,7 +459,22 @@ export async function buildApp(opts: AppOptions) {
         )
         .all(child.id);
 
-      return { child: { id: child.id, name: child.name, avatar: child.avatar }, totals, recent, items };
+      const byLevel = db
+        .prepare(
+          `SELECT activity, level, COUNT(*) AS attempts, COALESCE(SUM(correct), 0) AS correct
+           FROM attempts WHERE child_id = ? AND level IS NOT NULL
+           GROUP BY activity, level ORDER BY activity, level`,
+        )
+        .all(child.id);
+
+      return {
+        child: { id: child.id, name: child.name, avatar: child.avatar },
+        totals,
+        recent,
+        items,
+        levels: getLevels(child.id),
+        byLevel,
+      };
     },
   );
 

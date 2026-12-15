@@ -23,11 +23,21 @@ export interface VoiceOption {
   gender: 'female' | 'male';
 }
 
+/** Level progress of a leveled activity (sentences): current level and perfect answers toward the next one. */
+export interface LevelState {
+  level: number;
+  progress: number;
+  toAdvance: number;
+  max: number;
+}
+
 export interface Progress {
   child: { id: number; name: string; avatar: string };
   totals: Record<Activity, { attempts: number; correct: number; avgScore: number | null }>;
   recent: { activity: Activity; item: string; correct: boolean | null; score: number | null; createdAt: string }[];
   items: { activity: Activity; item: string; attempts: number; correctRate: number | null; avgScore: number | null }[];
+  levels: Record<string, LevelState>;
+  byLevel: { activity: Activity; level: number; attempts: number; correct: number }[];
 }
 
 export class ApiError extends Error {
@@ -75,13 +85,17 @@ export const api = {
     request<Child>('PATCH', `/api/children/${id}`, patch),
   deleteChild: (id: number) => request('DELETE', `/api/children/${id}`),
   progress: (id: number) => request<Progress>('GET', `/api/children/${id}/progress`),
+  levels: (id: number) => request<Record<string, LevelState>>('GET', `/api/children/${id}/levels`),
+  setLevel: (id: number, activity: string, level: number) =>
+    request<LevelState>('PUT', `/api/children/${id}/levels/${activity}`, { level }),
   recordAttempt: (a: {
     childId: number;
     activity: Activity;
     item: string;
     correct?: boolean | null;
     score?: number | null;
-  }) => request<{ id: number }>('POST', '/api/attempts', a),
+    level?: number;
+  }) => request<{ id: number; level?: LevelState & { leveledUp: boolean } }>('POST', '/api/attempts', a),
 };
 
 /** Fire-and-forget attempt logging: never breaks an activity. */

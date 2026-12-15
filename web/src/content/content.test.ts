@@ -3,7 +3,7 @@ import { ALPHABET } from './alphabet';
 import { SYLLABLE_FAMILIES } from './syllables';
 import { WORDS } from './words';
 import { EXTRA_NOUNS, isException, withArticle } from './gender';
-import { SENTENCES, sentenceText } from './sentences';
+import { LEVELS, SENTENCES, sentenceText, sentencesForLevel } from './sentences';
 
 describe('content', () => {
   it('has 26 unique letters A-Z with words starting with the letter', () => {
@@ -70,5 +70,27 @@ describe('sentences', () => {
       expect(s.words.length).toBeGreaterThanOrEqual(2);
       expect(sentenceText(s)).toMatch(/^[A-ZÀ-Ú ]+[.!?]$/);
     }
+  });
+
+  it('fills every level 1..5 with at least 7 sentences of the right length', () => {
+    expect(LEVELS.map((l) => l.level)).toEqual([1, 2, 3, 4, 5]);
+    const sizes: Record<number, [number, number]> = {
+      1: [2, 3],
+      2: [4, 4],
+      3: [5, 5],
+      4: [6, 6],
+      5: [7, 8],
+    };
+    for (const l of LEVELS) {
+      const sentences = sentencesForLevel(l.level);
+      expect(sentences.length).toBeGreaterThanOrEqual(7);
+      const [min, max] = sizes[l.level];
+      for (const s of sentences) {
+        expect(s.level).toBe(l.level);
+        expect(s.words.length).toBeGreaterThanOrEqual(min);
+        expect(s.words.length).toBeLessThanOrEqual(max);
+      }
+    }
+    expect(SENTENCES).toHaveLength(LEVELS.reduce((n, l) => n + sentencesForLevel(l.level).length, 0));
   });
 });

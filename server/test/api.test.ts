@@ -136,7 +136,7 @@ describe('migrations', () => {
     v1.close();
     const { openDb } = await import('../src/db.js');
     const db = openDb(path);
-    expect(db.pragma('user_version', { simple: true })).toBe(3);
+    expect(db.pragma('user_version', { simple: true })).toBe(4);
     expect(db.prepare('SELECT COUNT(*) AS n FROM attempts').get()).toEqual({ n: 1 });
     db.prepare("INSERT INTO attempts (child_id, activity, item) VALUES (1, 'gender', 'O GATO')").run();
     db.close();

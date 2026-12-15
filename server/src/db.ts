@@ -58,6 +58,18 @@ const migrations: string[] = [
     value TEXT NOT NULL
   );
   `,
+  // 4: per-child levels for leveled activities (e.g. sentences)
+  `
+  ALTER TABLE attempts ADD COLUMN level INTEGER;
+  CREATE TABLE child_levels (
+    child_id INTEGER NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+    activity TEXT NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    progress INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    PRIMARY KEY (child_id, activity)
+  );
+  `,
 ];
 
 export function openDb(path: string): DB {
