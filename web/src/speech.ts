@@ -33,7 +33,9 @@ export function syllableSpeech(s: string): string {
     const vowels: Record<string, string> = { a: 'a', e: 'é', i: 'i', o: 'ó', u: 'u' };
     return vowels[t];
   }
-  if (t.length >= 2 && t.length <= 3 && /^(qu|[a-zç])?[aeiou]$/.test(t)) {
+  // Onset: QU, a digraph (CH/LH/NH), an R/L cluster (BR, PL...) or one consonant. Measured with Polly:
+  // plain "bro"/"fro" sound English, "dra"/"cli"/"gla" get spelled out; the accented forms are clean.
+  if (t.length >= 2 && t.length <= 3 && /^(qu|ch|lh|nh|[bcdfgptv][rl]|[a-zç])[aeiou]$/.test(t)) {
     const vowels: Record<string, string> = { a: 'á', e: 'é', i: 'í', o: 'ó', u: 'u' };
     return t.slice(0, -1) + vowels[t[t.length - 1]];
   }

@@ -1,19 +1,53 @@
 import { useEffect, useState } from 'react';
 import { record } from '../api';
 import { makeGenderRound } from '../activities/genderNouns';
-import { CaseToggle, Noun, Say, Stars, TopBar, caseOf } from '../components';
-import { definite, indefinite, isException, withArticle, type Gender as G, type Noun as NounT } from '../content/gender';
+import { CaseToggle, Say, Stars, TopBar, caseOf } from '../components';
+import {
+  DETERMINERS,
+  determiner,
+  determinerLabel,
+  isDeterminer,
+  isException,
+  withArticle,
+  withDeterminer,
+  type Determiner,
+  type Gender as G,
+  type Noun as NounT,
+} from '../content/gender';
 import { preloadSpeech, speak, speakSequence } from '../speech';
 import { useChild } from './KidLayout';
 
 const ROUNDS = 8;
 const makeGame = () => makeGenderRound(ROUNDS);
+const detKey = (childId: number) => `ll-gender-det-${childId}`;
+
+/** A single solid blank line where the article/possessive goes. */
+const Blank = () => (
+  <span
+    aria-hidden
+    style={{
+      display: 'inline-block',
+      width: '1.6em',
+      height: '0.9em',
+      borderBottom: '0.12em solid currentColor',
+      marginRight: '0.35em',
+      verticalAlign: 'baseline',
+    }}
+  />
+);
 
 /** "O ou A?" — choose the right article for each picture. */
 export default function Gender() {
   const child = useChild();
   const [lower, setLower] = useState(false);
-  const [indef, setIndef] = useState(false);
+  const [det, setDetState] = useState<Determiner>(() => {
+    const saved = localStorage.getItem(detKey(child.id));
+    return isDeterminer(saved) ? saved : 'o';
+  });
+  const setDet = (d: Determiner) => {
+    setDetState(d);
+    localStorage.setItem(detKey(child.id), d);
+  };
   const [game, setGame] = useState<NounT[]>(makeGame);
   const [round, setRound] = useState(0);
   const [score, setScore] = useState(0);
@@ -23,17 +57,18 @@ export default function Gender() {
 
   const finished = round >= game.length;
   const noun = game[Math.min(round, game.length - 1)];
-  const art = (g: G) => (indef ? indefinite(g) : definite(g));
+  const art = (g: G) => determiner(g, det);
+  const pair = `${determiner('m', det)} ou ${determiner('f', det)}`;
   const successPhrase = (n: NounT) => [
     'Isso!',
-    withArticle(n.word, n.gender, indef),
+    withDeterminer(n.word, n.gender, det),
     ...(isException(n.word, n.gender) ? ['Cuidado! Essa é diferente.'] : []),
   ];
 
   useEffect(() => {
     if (noun) preloadSpeech(successPhrase(noun));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noun, indef]);
+  }, [noun, det]);
 
   function choose(g: G) {
     if (answered) return;
@@ -66,20 +101,33 @@ export default function Gender() {
 
   return (
     <div className="page">
-      <TopBar back={`/kid/${child.id}`} title={indef ? 'Um ou Uma?' : 'O ou A?'} right={<CaseToggle lower={lower} onChange={setLower} />} />
+      <TopBar back={`/kid/${child.id}`} title={`${pair}?`} right={<CaseToggle lower={lower} onChange={setLower} />} />
       <div className="chips">
-        <button className={!indef ? 'chip active' : 'chip'} onClick={() => setIndef(false)}>O / A</button>
-        <button className={indef ? 'chip active' : 'chip'} onClick={() => setIndef(true)}>UM / UMA</button>
+        {DETERMINERS.map((d) => (
+          <button key={d.key} className={det === d.key ? 'chip active' : 'chip'} onClick={() => setDet(d.key)}>
+            {determinerLabel(d.key)}
+          </button>
+        ))}
       </div>
 
       {!finished && (
         <>
-          <Say text="Escolha a palavra certa.">Escolha a palavra certa.</Say>
+          <Say text={`Escolha ${pair}.`}>Escolha {pair}.</Say>
           <div className="word-picture">
             <span className={answered ? 'emoji-big bounce' : 'emoji-big'}>{noun.emoji}</span>
           </div>
           <div className="gender-word">
-            {answered ? <Noun word={noun.word} gender={noun.gender} lower={lower} /> : <span>___ {caseOf(noun.word, lower)}</span>}
+            {answered ? (
+              <span className="noun">
+                <span className={`article ${noun.gender === 'm' ? 'masc' : 'fem'}`}>{caseOf(art(noun.gender), lower)}</span>{' '}
+                {caseOf(noun.word, lower)}
+              </span>
+            ) : (
+              <span>
+                <Blank />
+                {caseOf(noun.word, lower)}
+              </span>
+            )}
           </div>
           {answered && isException(noun.word, noun.gender) && (
             <p className="tip pop-in">
@@ -93,6 +141,7 @@ export default function Gender() {
                   key={g}
                   className={`gender-btn ${g === 'm' ? 'masc' : 'fem'}${wrong === g ? ' shake' : ''}`}
                   onClick={() => choose(g)}
+                  style={art(g).length > 2 ? { fontSize: 'clamp(1.8rem, 5vw, 2.6rem)', width: 'auto', minWidth: 150, padding: '0 22px' } : undefined}
                 >
                   {caseOf(art(g), lower)}
                 </button>

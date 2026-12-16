@@ -82,3 +82,16 @@ describe('rain levels', () => {
     expect(rainFallSeconds(2, 0)).toBeLessThan(rainFallSeconds(1, 0));
   });
 });
+
+describe('rain level determiners', () => {
+  it('levels 1-2 let the child pick, 3 mixes articles, 4-5 mix everything', async () => {
+    const { RAIN_LEVELS } = await import('./genderNouns');
+    expect(RAIN_LEVELS.map((l) => l.mix)).toEqual([
+      null,
+      null,
+      ['o', 'um'],
+      ['o', 'um', 'meu', 'seu', 'nosso'],
+      ['o', 'um', 'meu', 'seu', 'nosso'],
+    ]);
+  });
+});

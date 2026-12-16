@@ -2,6 +2,7 @@
 export const LEVELED: Record<string, { max: number; toAdvance: number }> = {
   sentences: { max: 5, toAdvance: 5 },
   gender: { max: 5, toAdvance: 15 },
+  syllables: { max: 5, toAdvance: 15 },
 };
 
 export interface LevelState {

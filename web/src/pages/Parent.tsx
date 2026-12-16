@@ -136,6 +136,7 @@ function VoicePicker({ status, onChanged }: { status: AuthStatus; onChanged: (vo
 
 /** Levelled activities shown to the parent, with what counts as progress toward the next level. */
 const LEVELED: { activity: Activity; heading: string; unit: string; correct: string }[] = [
+  { activity: 'syllables', heading: 'Syllable level (Sílabas)', unit: 'first-try correct answers', correct: 'Correct' },
   { activity: 'sentences', heading: 'Sentence level (Frases)', unit: 'perfect sentences', correct: 'Perfect' },
   { activity: 'gender', heading: 'Word rain level (Chuva de Palavras)', unit: 'correct answers', correct: 'Correct' },
 ];

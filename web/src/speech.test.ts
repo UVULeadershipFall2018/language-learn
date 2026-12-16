@@ -74,3 +74,15 @@ describe('ttsUrl', () => {
     expect(ttsUrl(['BO', 'LA'], true)).toMatch(/&slow=1$/);
   });
 });
+
+describe('syllableSpeech for complex syllables', () => {
+  it('accents clusters and digraphs, keeps -u plain', () => {
+    const cases: [string, string][] = [
+      ['BRO', 'bró'], ['DRA', 'drá'], ['CLI', 'clí'], ['GLA', 'glá'], ['FRE', 'fré'], ['BRU', 'bru'],
+      ['CHA', 'chá'], ['LHE', 'lhé'], ['NHO', 'nhó'], ['LHU', 'lhu'], ['PLA', 'plá'], ['TRI', 'trí'],
+    ];
+    for (const [input, out] of cases) expect(syllableSpeech(input)).toBe(out);
+    expect(syllableSpeech('BRASIL')).toBe('brasil');
+    expect(syllableSpeech('BRISA')).toBe('brisa');
+  });
+});

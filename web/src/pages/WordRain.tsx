@@ -2,7 +2,18 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { api, type LevelState } from '../api';
 import { RAIN_LEVELS, nextNoun, nounsForRainLevel, rainFallSeconds, rainLevel } from '../activities/genderNouns';
 import { CaseToggle, Say, TopBar, caseOf } from '../components';
-import { definite, indefinite, isException, withArticle, type Gender as G, type Noun } from '../content/gender';
+import {
+  DETERMINERS,
+  determiner,
+  determinerLabel,
+  isDeterminer,
+  isException,
+  withArticle,
+  withDeterminer,
+  type Determiner,
+  type Gender as G,
+  type Noun,
+} from '../content/gender';
 import { preloadSpeech, speak, speakSequence } from '../speech';
 import { useChild } from './KidLayout';
 
@@ -12,16 +23,18 @@ type Phase = 'menu' | 'falling' | 'right' | 'wrong' | 'missed' | 'over';
 const sayKey = (childId: number) => `ll-rain-say-${childId}`;
 
 /** Best score per child, per level; levels that let the child pick O/A or UM/UMA are tracked separately. */
-const bestKey = (childId: number, level: number, indef: boolean) =>
-  rainLevel(level).mixedArticles
+const detKey = (childId: number) => `ll-rain-det-${childId}`;
+
+const bestKey = (childId: number, level: number, det: Determiner) =>
+  rainLevel(level).mix
     ? `ll-rain-best-${childId}-L${level}`
-    : `ll-rain-best-${childId}-L${level}-${indef ? 'um' : 'o'}`;
+    : `ll-rain-best-${childId}-L${level}-${det}`;
 
 const LEVEL_NOTES: Record<number, string> = {
   1: 'Palavras fáceis, com figura.',
   2: 'Agora com palavras difíceis!',
   3: 'O / A e UM / UMA misturados.',
-  4: 'Sem figura: leia a palavra!',
+  4: 'Sem figura, com MEU, SEU e NOSSO também!',
   5: 'Tudo junto e bem rápido!',
 };
 
@@ -30,7 +43,14 @@ export default function WordRain() {
   const child = useChild();
   const [lower, setLower] = useState(false);
   // Article mode only matters on levels without mixed articles; level 3+ picks it per word.
-  const [indef, setIndef] = useState(false);
+  const [det, setDetState] = useState<Determiner>(() => {
+    const saved = localStorage.getItem(detKey(child.id));
+    return isDeterminer(saved) ? saved : 'o';
+  });
+  const setDet = (d: Determiner) => {
+    setDetState(d);
+    localStorage.setItem(detKey(child.id), d);
+  };
   // On mount (before the server answers) the first level is the best guess.
   const [unlocked, setUnlocked] = useState(1);
   const [levels, setLevels] = useState<LevelState | null>(null);
@@ -40,7 +60,7 @@ export default function WordRain() {
   const [phase, setPhase] = useState<Phase>('menu');
   const [noun, setNoun] = useState<Noun | null>(null);
   // Article type of the word currently falling (fixed per word so the buttons match it).
-  const [wordIndef, setWordIndef] = useState(false);
+  const [wordDet, setWordDet] = useState<Determiner>('o');
   const [round, setRound] = useState(0);
   const [score, setScore] = useState(0);
   const [lives, setLives] = useState(LIVES);
@@ -53,14 +73,14 @@ export default function WordRain() {
   const bannerTimer = useRef<number>();
 
   const config = rainLevel(selected);
-  const artFor = (g: G, isIndef: boolean) => (isIndef ? indefinite(g) : definite(g));
-  const art = (g: G) => artFor(g, wordIndef);
-  const phrase = (n: Noun, isIndef: boolean) => withArticle(n.word, n.gender, isIndef);
+  const art = (g: G) => determiner(g, wordDet);
+  const phrase = (n: Noun, d: Determiner) => withDeterminer(n.word, n.gender, d);
+  const pair = `${determiner('m', det)} ou ${determiner('f', det)}`;
 
   useEffect(() => {
-    setBest(Number(localStorage.getItem(bestKey(child.id, selected, indef)) ?? 0));
+    setBest(Number(localStorage.getItem(bestKey(child.id, selected, det)) ?? 0));
     setNewBest(false);
-  }, [child.id, selected, indef]);
+  }, [child.id, selected, det]);
 
   // The server owns level progress; on error the child still plays level 1.
   useEffect(() => {
@@ -100,16 +120,17 @@ export default function WordRain() {
     (prev: Noun | null, level: number) => {
       const [n, rest] = nextNoun(queue.current, prev, nounsForRainLevel(level));
       queue.current = rest;
-      // Mixed levels flip a coin per word; otherwise the child's O/A–UM/UMA toggle decides.
-      const isIndef = rainLevel(level).mixedArticles ? Math.random() < 0.5 : indef;
+      // Mixed levels pick a random determiner per word; otherwise the child's choice in the menu.
+      const mix = rainLevel(level).mix;
+      const d = mix ? mix[Math.floor(Math.random() * mix.length)] : det;
       setNoun(n);
-      setWordIndef(isIndef);
+      setWordDet(d);
       setRound((r) => r + 1);
       setPhase('falling');
       if (sayWord) speak(n.word);
-      preloadSpeech([withArticle(n.word, n.gender, isIndef)]);
+      preloadSpeech([withDeterminer(n.word, n.gender, d)]);
     },
-    [indef, sayWord],
+    [det, sayWord],
   );
 
   function start(level: number = selected) {
@@ -158,15 +179,15 @@ export default function WordRain() {
     setLives(nextLives);
     setPhase(outcome);
 
-    if (outcome === 'right') speak(phrase(n, wordIndef));
-    else speakSequence([isException(n.word, n.gender) ? 'Cuidado! É' : 'É', phrase(n, wordIndef)]);
+    if (outcome === 'right') speak(phrase(n, wordDet));
+    else speakSequence([isException(n.word, n.gender) ? 'Cuidado! É' : 'É', phrase(n, wordDet)]);
 
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(
       () => {
         if (nextLives <= 0) {
           if (nextScore > best) {
-            localStorage.setItem(bestKey(child.id, level, indef), String(nextScore));
+            localStorage.setItem(bestKey(child.id, level, det), String(nextScore));
             setBest(nextScore);
             setNewBest(true);
             speak('Novo recorde! Parabéns!');
@@ -208,8 +229,8 @@ export default function WordRain() {
       {phase === 'menu' && (
         <div className="card center pop-in">
           <div className="rain-hero">☔🅾️🅰️</div>
-          <Say text="Escolha O ou A antes que a palavra caia no chão!">
-            Escolha {config.mixedArticles ? 'a palavra certa' : indef ? 'UM ou UMA' : 'O ou A'} antes que a palavra caia no chão!
+          <Say text={`Escolha ${config.mix ? 'a palavra certa' : pair} antes que a palavra caia no chão!`}>
+            Escolha {config.mix ? 'a palavra certa' : pair} antes que a palavra caia no chão!
           </Say>
           <div className="chips">
             {RAIN_LEVELS.map((l) => {
@@ -237,10 +258,13 @@ export default function WordRain() {
             )}
           </div>
           <p className="level-note">{LEVEL_NOTES[selected]}</p>
-          {!config.mixedArticles && (
+          {!config.mix && (
             <div className="chips">
-              <button className={!indef ? 'chip active' : 'chip'} onClick={() => setIndef(false)}>O / A</button>
-              <button className={indef ? 'chip active' : 'chip'} onClick={() => setIndef(true)}>UM / UMA</button>
+              {DETERMINERS.map((d) => (
+                <button key={d.key} className={det === d.key ? 'chip active' : 'chip'} onClick={() => setDet(d.key)}>
+                  {determinerLabel(d.key)}
+                </button>
+              ))}
             </div>
           )}
           <div className="chips">
@@ -302,6 +326,7 @@ export default function WordRain() {
                 className={`gender-btn ${g === 'm' ? 'masc' : 'fem'}`}
                 onClick={() => choose(g)}
                 disabled={phase !== 'falling'}
+                style={art(g).length > 3 ? { fontSize: 'clamp(2rem, 6vw, 3rem)' } : undefined}
               >
                 {caseOf(art(g), lower)}
               </button>

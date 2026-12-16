@@ -54,16 +54,41 @@ export default function Guide() {
       </section>
 
       <section className="card">
-        <h2>3. 🧩 Sílabas (Syllables)</h2>
+        <h2>3. 🧩 Sílabas (Syllables) — 5 levels</h2>
         <p><strong>Goal:</strong> recognize syllable families, the core of how Brazilian children learn to read.</p>
         <ul>
           <li>
             Choose a family, such as <strong>Vogais</strong> or <strong>B: BA BE BI BO BU</strong>, then tap each syllable to
-            hear it.
+            hear it. From level 2, each syllable also shows an example word with the syllable highlighted, e.g.{' '}
+            <strong>BRA → BRASIL, BRE → CABRESTO, BRI → BRISA, BRO → OMBRO, BRU → BRUXA</strong>.
           </li>
           <li>
             <strong>▶️ Jogar</strong> starts a listening game: the voice says a syllable and they pick it from 3 choices.
             There are 5 rounds, and a star is earned only for getting it on the first try.
+          </li>
+        </ul>
+        <div className="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Level</th>
+                <th>Families</th>
+                <th>Game choices</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>1</td><td>Simple: vowels, BA BE BI BO BU … ZA ZE ZI ZO ZU</td><td>3 from the same family</td></tr>
+              <tr><td>2</td><td>With R: BR, CR, DR, FR, GR, PR, TR</td><td>Includes a sound-alike trap: hear BRA, choose BRA / BA / BRE</td></tr>
+              <tr><td>3</td><td>With L: BL, CL, FL, GL, PL</td><td>Traps such as BLA vs BA vs BRA</td></tr>
+              <tr><td>4</td><td>CH, LH, NH</td><td>Traps such as CHA vs CA, LHA vs LA</td></tr>
+              <tr><td>5</td><td>Desafio: every family from levels 2–4 mixed</td><td>Sound-alike traps</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul>
+          <li>
+            <strong>Moving up:</strong> <strong>15 first-try correct answers</strong> at the current level unlocks the next
+            one, with a 🎉 celebration. Earlier levels stay open for practice ("Treino").
           </li>
         </ul>
       </section>
@@ -145,8 +170,9 @@ export default function Guide() {
         <p><strong>Goal:</strong> learn the gender of each noun, calmly with no timer.</p>
         <ul>
           <li>
-            A picture and a word appear (<em>___ GATO</em>), and they choose <strong>O</strong> or <strong>A</strong>. The{' '}
-            <strong>UM / UMA</strong> button switches to those articles.
+            A picture and a word appear with a blank (<em>__ GATO</em>), and they choose the right word for the blank. The
+            buttons at the top switch the pair: <strong>O / A</strong>, <strong>UM / UMA</strong>,{' '}
+            <strong>MEU / MINHA</strong>, <strong>SEU / SUA</strong> or <strong>NOSSO / NOSSA</strong>.
           </li>
           <li>
             Each game has 8 words, always including some <strong>tricky exceptions</strong>: A MOTO, O MAPA, A MÃO, O SOFÁ, A
@@ -161,7 +187,8 @@ export default function Guide() {
         <ul>
           <li>
             A word (with a picture on the early levels) falls from the sky. They tap <strong>O</strong> or <strong>A</strong>{' '}
-            before it hits the grass. On a laptop, the ← → arrow keys also work.
+            before it hits the grass. On levels 1–2 they can pick the pair to practise (O/A, UM/UMA, MEU/MINHA, SEU/SUA,
+            NOSSO/NOSSA). On a laptop, the ← → arrow keys also work.
           </li>
           <li>
             A right answer earns ⭐ and the word falls a little faster next time. A wrong answer or a word that lands costs a
@@ -186,7 +213,7 @@ export default function Guide() {
               <tr><td>1</td><td>Easy words only: the ending tells the gender (O GATO, A VACA)</td><td>9s → 5s</td></tr>
               <tr><td>2</td><td>Tricky words added (A MOTO, O MAPA, A FLOR)</td><td>8s → 4s</td></tr>
               <tr><td>3</td><td>O/A and UM/UMA mixed: each word asks one or the other</td><td>7s → 3.5s</td></tr>
-              <tr><td>4</td><td>No picture, so they must read the word</td><td>6.5s → 3s</td></tr>
+              <tr><td>4</td><td>No picture, so they must read the word; MEU/MINHA, SEU/SUA and NOSSO/NOSSA join the mix</td><td>6.5s → 3s</td></tr>
               <tr><td>5</td><td>Everything combined at top speed</td><td>5.5s → 2.2s</td></tr>
             </tbody>
           </table>

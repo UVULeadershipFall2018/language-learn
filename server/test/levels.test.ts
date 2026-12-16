@@ -52,6 +52,7 @@ describe('levels api', () => {
     expect((await call('GET', `/api/children/${id}/levels`)).json()).toEqual({
       sentences: { level: 1, progress: 0, toAdvance: 5, max: 5 },
       gender: { level: 1, progress: 0, toAdvance: 15, max: 5 },
+      syllables: { level: 1, progress: 0, toAdvance: 15, max: 5 },
     });
     expect((await call('GET', '/api/children/999/levels')).statusCode).toBe(404);
 
@@ -76,6 +77,7 @@ describe('levels api', () => {
     expect((await call('GET', `/api/children/${id}/levels`)).json()).toEqual({
       sentences: { level: 2, progress: 0, toAdvance: 5, max: 5 },
       gender: { level: 1, progress: 0, toAdvance: 15, max: 5 },
+      syllables: { level: 1, progress: 0, toAdvance: 15, max: 5 },
     });
 
     const p = (await call('GET', `/api/children/${id}/progress`)).json();
@@ -205,5 +207,20 @@ describe('levels admin', () => {
 
     expect((await call('DELETE', `/api/children/${id}`)).statusCode).toBe(200);
     expect((await call('GET', `/api/children/${id}/levels`)).statusCode).toBe(404);
+  });
+});
+
+describe('syllable levels', () => {
+  it('15 first-try correct syllable answers at level 1 unlock level 2', async () => {
+    const id = await family();
+    let last;
+    for (let i = 1; i <= 15; i++) {
+      last = (await call('POST', '/api/attempts', { childId: id, activity: 'syllables', item: 'BA', correct: true, level: 1 })).json();
+      if (i === 14) expect(last.level).toMatchObject({ level: 1, progress: 14 });
+    }
+    expect(last.level).toEqual({ level: 2, progress: 0, toAdvance: 15, max: 5, leveledUp: true });
+    const levels = (await call('GET', `/api/children/${id}/levels`)).json();
+    expect(levels.syllables.level).toBe(2);
+    expect(levels.gender.level).toBe(1);
   });
 });

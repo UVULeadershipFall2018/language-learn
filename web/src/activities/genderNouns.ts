@@ -1,5 +1,5 @@
 import { ALPHABET } from '../content/alphabet';
-import { EXTRA_NOUNS, isException, type Noun } from '../content/gender';
+import { EXTRA_NOUNS, isException, type Determiner, type Noun } from '../content/gender';
 import { WORDS } from '../content/words';
 import { shuffle } from './wordTiles';
 
@@ -47,18 +47,18 @@ export interface RainLevel {
   min: number;
   /** Tricky nouns (A MOTO, O MAPA, A FLOR...) start at level 2. */
   tricky: boolean;
-  /** Mix O/A and UM/UMA word by word instead of letting the child choose one. */
-  mixedArticles: boolean;
+  /** Determiners mixed word by word (null = the child picks one pair in the menu). */
+  mix: Determiner[] | null;
   /** Show the picture on the falling card (level 4+ is word only). */
   picture: boolean;
 }
 
 export const RAIN_LEVELS: RainLevel[] = [
-  { level: 1, start: 9, min: 5, tricky: false, mixedArticles: false, picture: true },
-  { level: 2, start: 8, min: 4, tricky: true, mixedArticles: false, picture: true },
-  { level: 3, start: 7, min: 3.5, tricky: true, mixedArticles: true, picture: true },
-  { level: 4, start: 6.5, min: 3, tricky: true, mixedArticles: true, picture: false },
-  { level: 5, start: 5.5, min: 2.2, tricky: true, mixedArticles: true, picture: false },
+  { level: 1, start: 9, min: 5, tricky: false, mix: null, picture: true },
+  { level: 2, start: 8, min: 4, tricky: true, mix: null, picture: true },
+  { level: 3, start: 7, min: 3.5, tricky: true, mix: ['o', 'um'], picture: true },
+  { level: 4, start: 6.5, min: 3, tricky: true, mix: ['o', 'um', 'meu', 'seu', 'nosso'], picture: false },
+  { level: 5, start: 5.5, min: 2.2, tricky: true, mix: ['o', 'um', 'meu', 'seu', 'nosso'], picture: false },
 ];
 
 export const rainLevel = (n: number) => RAIN_LEVELS.find((l) => l.level === n) ?? RAIN_LEVELS[0];
