@@ -273,8 +273,14 @@ export async function buildApp(opts: AppOptions) {
   const getChild = (id: number) =>
     db.prepare('SELECT id, name, avatar, created_at FROM children WHERE id = ?').get(id) as ChildRow | undefined;
 
+  const balanceOf = (childId: number): number =>
+    (db.prepare('SELECT COALESCE(SUM(amount_cents), 0) AS b FROM money_transactions WHERE child_id = ?').get(childId) as { b: number }).b;
+
   app.get('/api/children', { preHandler: requireLogin }, async () =>
-    (db.prepare('SELECT id, name, avatar, created_at FROM children ORDER BY id').all() as ChildRow[]).map(toChild),
+    (db.prepare('SELECT id, name, avatar, created_at FROM children ORDER BY id').all() as ChildRow[]).map((c) => ({
+      ...toChild(c),
+      balanceCents: balanceOf(c.id),
+    })),
   );
 
   app.post<{ Body: { name: string; avatar: string } }>(
@@ -379,6 +385,84 @@ export async function buildApp(opts: AppOptions) {
       })();
 
       return reply.code(201).send(result.level ? { id: result.id, level: result.level } : { id: result.id });
+    },
+  );
+
+  // ---- money ----
+  interface MoneyRow {
+    id: number;
+    amount_cents: number;
+    note: string;
+    created_at: string;
+  }
+  const toTx = (r: MoneyRow) => ({ id: r.id, amountCents: r.amount_cents, note: r.note, createdAt: r.created_at });
+  const MAX_CENTS = 100_000_00; // $100,000 per entry: guards against typos like 50000 for 50.00
+
+  app.get<{ Params: { id: number } }>(
+    '/api/children/:id/money',
+    { preHandler: requireLogin, schema: { params: idParams } },
+    async (req, reply) => {
+      if (!getChild(req.params.id)) return reply.code(404).send({ error: 'not_found' });
+      const transactions = (
+        db
+          .prepare(
+            'SELECT id, amount_cents, note, created_at FROM money_transactions WHERE child_id = ? ORDER BY created_at DESC, id DESC LIMIT 200',
+          )
+          .all(req.params.id) as MoneyRow[]
+      ).map(toTx);
+      return { balanceCents: balanceOf(req.params.id), transactions };
+    },
+  );
+
+  app.post<{ Params: { id: number }; Body: { amountCents: number; note: string } }>(
+    '/api/children/:id/money',
+    {
+      preHandler: requireParent,
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          required: ['amountCents', 'note'],
+          additionalProperties: false,
+          properties: {
+            amountCents: { type: 'integer', minimum: -MAX_CENTS, maximum: MAX_CENTS },
+            note: { type: 'string', maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      if (!getChild(req.params.id)) return reply.code(404).send({ error: 'not_found' });
+      const note = req.body.note.trim();
+      if (req.body.amountCents === 0) return reply.code(400).send({ error: 'invalid_amount' });
+      if (!note) return reply.code(400).send({ error: 'note_required' });
+      const info = db
+        .prepare('INSERT INTO money_transactions (child_id, amount_cents, note) VALUES (?, ?, ?)')
+        .run(req.params.id, req.body.amountCents, note);
+      const row = db
+        .prepare('SELECT id, amount_cents, note, created_at FROM money_transactions WHERE id = ?')
+        .get(Number(info.lastInsertRowid)) as MoneyRow;
+      return reply.code(201).send({ transaction: toTx(row), balanceCents: balanceOf(req.params.id) });
+    },
+  );
+
+  app.delete<{ Params: { id: number; txId: number } }>(
+    '/api/children/:id/money/:txId',
+    {
+      preHandler: requireParent,
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id', 'txId'],
+          properties: { id: { type: 'integer', minimum: 1 }, txId: { type: 'integer', minimum: 1 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      // Scoped to the child so one child's entry can't be deleted through another child's URL.
+      const info = db.prepare('DELETE FROM money_transactions WHERE id = ? AND child_id = ?').run(req.params.txId, req.params.id);
+      if (!info.changes) return reply.code(404).send({ error: 'not_found' });
+      return { ok: true, balanceCents: balanceOf(req.params.id) };
     },
   );
 

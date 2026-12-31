@@ -296,6 +296,25 @@ mark { background: var(--primary); border-radius: 8px; padding: 0 4px; color: in
 .syllable-example mark { padding: 0 2px; border-radius: 4px; color: var(--ink); }
 .syllable-example-emoji { font-size: 1.5rem; }
 
+/* money */
+.money-chip {
+  display: inline-block; margin-left: 8px; padding: 2px 12px; border-radius: 999px; font-size: 1.05rem; font-weight: 700;
+  background: #e3f7e8; color: #1b7a43; white-space: nowrap;
+}
+.money-chip.negative, .negative { color: var(--danger); }
+.money-chip.negative { background: #ffe5e5; }
+.avatar-card .money-chip { margin: 4px 0 0; font-size: 1.3rem; }
+.money-panel { width: 100%; display: flex; flex-direction: column; gap: 10px; padding: 10px 0; }
+.money-balance { font-size: 1.3rem; }
+.money-form { display: flex; flex-direction: column; gap: 8px; }
+.money-add { color: #1b7a43; }
+.money-deduct { color: var(--danger); }
+.money-table { width: 100%; border-collapse: collapse; }
+.money-table th, .money-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; }
+.money-table .num { text-align: right; white-space: nowrap; }
+.money-table .positive { color: #1b7a43; }
+.link-btn { background: none; border: none; font-size: 1.1rem; padding: 4px; }
+
 /* animations */
 .pop-in { animation: pop 320ms ease-out both; }
 .shake { animation: shake 400ms; background: #ffe0e0; }

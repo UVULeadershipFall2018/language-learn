@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, ApiError, type Activity, type AuthStatus, type Child, type Progress } from '../api';
+import { api, ApiError, type Activity, type AuthStatus, type Child, type MoneyTx, type Progress } from '../api';
 import { AVATARS } from '../config';
+import { formatMoney, parseAmount } from '../money';
 import { configureServerTts, DEVICE_VOICE, previewVoice, voiceAvailable } from '../speech';
 
 const ACTIVITY_LABELS: Record<Activity, string> = {
@@ -141,6 +142,103 @@ const LEVELED: { activity: Activity; heading: string; unit: string; correct: str
   { activity: 'gender', heading: 'Word rain level (Chuva de Palavras)', unit: 'correct answers', correct: 'Correct' },
 ];
 
+function MoneyPanel({ childId, onChanged }: { childId: number; onChanged: () => void }) {
+  const [data, setData] = useState<{ balanceCents: number; transactions: MoneyTx[] } | null>(null);
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api.money(childId).then(setData).catch(() => setError('Could not load money.'));
+  }, [childId]);
+  useEffect(load, [load]);
+
+  const fail = (err: unknown, fallback: string) =>
+    setError(err instanceof ApiError && err.status === 403 ? 'Unlock the parent area again.' : fallback);
+
+  async function submit(sign: 1 | -1) {
+    const cents = parseAmount(amount);
+    if (cents === null) return setError('Enter an amount like 5 or 2.50.');
+    if (!note.trim()) return setError('Add a note (what is it for?).');
+    setBusy(true);
+    setError('');
+    try {
+      await api.addMoney(childId, sign * cents, note.trim());
+      setAmount('');
+      setNote('');
+      load();
+      onChanged();
+    } catch (err) {
+      fail(err, 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(tx: MoneyTx) {
+    if (!confirm(`Delete "${tx.note}" (${formatMoney(tx.amountCents)})?`)) return;
+    try {
+      await api.deleteMoney(childId, tx.id);
+      load();
+      onChanged();
+    } catch (err) {
+      fail(err, 'Could not delete.');
+    }
+  }
+
+  return (
+    <div className="money-panel">
+      <div className="money-balance">
+        Balance:{' '}
+        <strong className={data && data.balanceCents < 0 ? 'negative' : undefined}>
+          {data ? formatMoney(data.balanceCents) : '…'}
+        </strong>
+      </div>
+      <form
+        className="money-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit(1);
+        }}
+      >
+        <input inputMode="decimal" placeholder="Amount (e.g. 5 or 2.50)" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <input placeholder="Note (e.g. Chores, Birthday, Ice cream)" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+        <div className="row">
+          <button type="submit" className="btn small money-add" disabled={busy}>＋ Add</button>
+          <button type="button" className="btn small money-deduct" disabled={busy} onClick={() => submit(-1)}>− Deduct</button>
+        </div>
+      </form>
+      {error && <p className="error">{error}</p>}
+      {data && data.transactions.length === 0 && <p className="muted">No entries yet.</p>}
+      {data && data.transactions.length > 0 && (
+        <div className="table-scroll">
+          <table className="money-table">
+            <thead>
+              <tr><th>Date</th><th>Note</th><th className="num">Amount</th><th /></tr>
+            </thead>
+            <tbody>
+              {data.transactions.map((t) => (
+                <tr key={t.id}>
+                  <td>{new Date(t.createdAt).toLocaleDateString()}</td>
+                  <td>{t.note}</td>
+                  <td className={t.amountCents < 0 ? 'num negative' : 'num positive'}>
+                    {t.amountCents > 0 ? '+' : ''}
+                    {formatMoney(t.amountCents)}
+                  </td>
+                  <td>
+                    <button className="link-btn" aria-label={`Delete ${t.note}`} onClick={() => remove(t)}>🗑️</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ProgressView({ childId }: { childId: number }) {
   const [p, setP] = useState<Progress | null>(null);
   const [levelError, setLevelError] = useState('');
@@ -254,6 +352,7 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
   const [children, setChildren] = useState<Child[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
+  const [moneyOpen, setMoneyOpen] = useState<number | null>(null);
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const navigate = useNavigate();
 
@@ -309,8 +408,16 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
                   />
                 ) : (
                   <>
-                    <span className="child-name">{c.avatar} {c.name}</span>
+                    <span className="child-name">
+                      {c.avatar} {c.name}
+                      {c.balanceCents !== undefined && (
+                        <span className={c.balanceCents < 0 ? 'money-chip negative' : 'money-chip'}>{formatMoney(c.balanceCents)}</span>
+                      )}
+                    </span>
                     <div className="row">
+                      <button className="btn small" onClick={() => setMoneyOpen(moneyOpen === c.id ? null : c.id)}>
+                        {moneyOpen === c.id ? 'Hide money' : '💰 Money'}
+                      </button>
                       <button className="btn small" onClick={() => setViewing(viewing === c.id ? null : c.id)}>
                         {viewing === c.id ? 'Hide progress' : 'Progress'}
                       </button>
@@ -324,6 +431,7 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
                         Delete
                       </button>
                     </div>
+                    {moneyOpen === c.id && <MoneyPanel childId={c.id} onChanged={() => load().catch(() => {})} />}
                     {viewing === c.id && <ProgressView childId={c.id} />}
                   </>
                 )}

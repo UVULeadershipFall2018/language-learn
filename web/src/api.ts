@@ -5,6 +5,15 @@ export interface Child {
   name: string;
   avatar: string;
   createdAt: string;
+  /** Money balance in cents (present on GET /api/children). */
+  balanceCents?: number;
+}
+
+export interface MoneyTx {
+  id: number;
+  amountCents: number;
+  note: string;
+  createdAt: string;
 }
 
 export interface AuthStatus {
@@ -85,6 +94,11 @@ export const api = {
     request<Child>('PATCH', `/api/children/${id}`, patch),
   deleteChild: (id: number) => request('DELETE', `/api/children/${id}`),
   progress: (id: number) => request<Progress>('GET', `/api/children/${id}/progress`),
+  money: (id: number) => request<{ balanceCents: number; transactions: MoneyTx[] }>('GET', `/api/children/${id}/money`),
+  addMoney: (id: number, amountCents: number, note: string) =>
+    request<{ transaction: MoneyTx; balanceCents: number }>('POST', `/api/children/${id}/money`, { amountCents, note }),
+  deleteMoney: (id: number, txId: number) =>
+    request<{ ok: true; balanceCents: number }>('DELETE', `/api/children/${id}/money/${txId}`),
   levels: (id: number) => request<Record<string, LevelState>>('GET', `/api/children/${id}/levels`),
   setLevel: (id: number, activity: string, level: number) =>
     request<LevelState>('PUT', `/api/children/${id}/levels/${activity}`, { level }),

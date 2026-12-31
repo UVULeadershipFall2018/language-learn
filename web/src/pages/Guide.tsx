@@ -243,6 +243,12 @@ export default function Guide() {
             </ul>
           </li>
           <li>
+            <strong>💰 Money:</strong> each child has her own money tracker. Tap <strong>💰 Money</strong> next to her name,
+            type an amount and a note (e.g. "Chores", "Ice cream"), then <strong>＋ Add</strong> or{' '}
+            <strong>− Deduct</strong>. The history shows every entry with its date; 🗑️ removes a mistake. Her total
+            appears under her picture on the start screen and on her home screen. Only a parent (with the PIN) can change it.
+          </li>
+          <li>
             <strong>Voice:</strong> preview with ▶️ and pick from Camila, Carolina, Leo, Vitória, Thiago, or the device's own
             voice. The choice applies on every device.
           </li>

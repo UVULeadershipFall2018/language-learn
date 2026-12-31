@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, type Child } from '../api';
 import { Say } from '../components';
 import { APP_NAME } from '../config';
+import { formatMoney } from '../money';
 
 export default function ChildPicker() {
   const [children, setChildren] = useState<Child[] | null>(null);
@@ -32,6 +33,9 @@ export default function ChildPicker() {
               <Link key={c.id} to={`/kid/${c.id}`} className="avatar-card pop-in">
                 <span className="avatar">{c.avatar}</span>
                 <span className="avatar-name">{c.name}</span>
+                {c.balanceCents !== undefined && (
+                  <span className={c.balanceCents < 0 ? 'money-chip negative' : 'money-chip'}>💰 {formatMoney(c.balanceCents)}</span>
+                )}
               </Link>
             ))}
           </div>

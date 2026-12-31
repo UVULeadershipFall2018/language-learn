@@ -70,6 +70,18 @@ const migrations: string[] = [
     PRIMARY KEY (child_id, activity)
   );
   `,
+  // 5: per-child money ledger (signed amounts in cents; balance = SUM)
+  `
+  CREATE TABLE money_transactions (
+    -- AUTOINCREMENT: ids are never reused, so a stale screen can't delete a newer entry
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    child_id INTEGER NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),
+    note TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX money_child_created ON money_transactions(child_id, created_at);
+  `,
 ];
 
 export function openDb(path: string): DB {

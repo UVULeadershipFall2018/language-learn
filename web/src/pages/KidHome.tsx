@@ -1,6 +1,9 @@
 import { Link } from 'react-router-dom';
 import { Say, TopBar } from '../components';
 import { voiceAvailable } from '../speech';
+import { useEffect, useState } from 'react';
+import { api } from '../api';
+import { formatMoney } from '../money';
 import { useChild } from './KidLayout';
 
 const TILES = [
@@ -16,9 +19,25 @@ const TILES = [
 
 export default function KidHome() {
   const child = useChild();
+  const [balance, setBalance] = useState<number | null>(child.balanceCents ?? null);
+  // Fresh balance each visit (a parent may have just added money on another device).
+  useEffect(() => {
+    api
+      .money(child.id)
+      .then((m) => setBalance(m.balanceCents))
+      .catch(() => {});
+  }, [child.id]);
   return (
     <div className="page">
-      <TopBar back="/" title={`${child.avatar} ${child.name}`} />
+      <TopBar
+        back="/"
+        title={`${child.avatar} ${child.name}`}
+        right={
+          balance !== null ? (
+            <span className={balance < 0 ? 'money-chip negative' : 'money-chip'}>💰 {formatMoney(balance)}</span>
+          ) : undefined
+        }
+      />
       {!voiceAvailable() && (
         <p className="banner">
           No Portuguese voice found on this device. Install “Português (Brasil)” in the device’s speech settings.
