@@ -249,7 +249,8 @@ export default function Guide() {
             <strong>＋ Add</strong> or <strong>− Deduct</strong>. Manage the list in the <strong>💰 Money list</strong>{' '}
             section (add, edit, reorder with ▲▼, delete); changing it never alters past entries. To record money for an
             earlier day, change the <strong>Date</strong> first (it stays on that day until you tap ↺ Today). Balances
-            can go below zero. The history shows every entry with its date; 🗑️ removes a mistake. Her total
+            can go below zero. Each girl can tap the 💰 total on her home screen to see her own list of entries
+            (“Meu dinheiro”) — read-only, she can't change anything. The history shows every entry with its date; 🗑️ removes a mistake. Her total
             appears under her picture on the start screen and on her home screen. Only a parent (with the PIN) can change it.
           </li>
           <li>

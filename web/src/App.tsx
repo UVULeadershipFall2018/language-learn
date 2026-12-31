@@ -16,6 +16,7 @@ import Spelling from './pages/Spelling';
 import Sentences from './pages/Sentences';
 import Gender from './pages/Gender';
 import WordRain from './pages/WordRain';
+import MyMoney from './pages/MyMoney';
 
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -82,6 +83,7 @@ export default function App() {
         <Route path="frases" element={<Sentences />} />
         <Route path="o-ou-a" element={<Gender />} />
         <Route path="chuva" element={<WordRain />} />
+        <Route path="dinheiro" element={<MyMoney />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

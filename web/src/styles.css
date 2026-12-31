@@ -325,6 +325,23 @@ mark { background: var(--primary); border-radius: 8px; padding: 0 4px; color: in
 .money-item-edit { width: 100%; }
 .positive { color: #1b7a43; }
 
+/* Meu dinheiro (read-only history for the child) */
+a.money-chip { cursor: pointer; box-shadow: var(--shadow); }
+.my-money-total {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--card);
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px;
+}
+.my-money-amount { font-size: clamp(2.6rem, 9vw, 4rem); font-weight: 700; color: #1b7a43; }
+.my-money-total.is-negative .my-money-amount { color: var(--danger); }
+.my-money-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.my-money-row {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center;
+  background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 12px 16px; font-size: 1.25rem;
+}
+.my-money-date { color: var(--muted); font-size: 1rem; }
+.my-money-note { font-weight: 700; }
+.my-money-value { font-weight: 700; white-space: nowrap; }
+
 /* animations */
 .pop-in { animation: pop 320ms ease-out both; }
 .shake { animation: shake 400ms; background: #ffe0e0; }

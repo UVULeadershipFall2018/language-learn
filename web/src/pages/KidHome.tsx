@@ -34,7 +34,13 @@ export default function KidHome() {
         title={`${child.avatar} ${child.name}`}
         right={
           balance !== null ? (
-            <span className={balance < 0 ? 'money-chip negative' : 'money-chip'}>💰 {formatMoney(balance)}</span>
+            <Link
+              to="dinheiro"
+              className={balance < 0 ? 'money-chip negative' : 'money-chip'}
+              aria-label={`Meu dinheiro: ${formatMoney(balance)}`}
+            >
+              💰 {formatMoney(balance)}
+            </Link>
           ) : undefined
         }
       />
