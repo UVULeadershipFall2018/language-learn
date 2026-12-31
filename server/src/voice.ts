@@ -108,8 +108,14 @@ function soundsLike(word: string, name: string): boolean {
   if (word === name) return true;
   if (word.length < 3) return false;
   if (phonetic(word) === phonetic(name)) return true; // Anna → Ana, Sophia → Sofia
+  // Dictation adds an ending to short names: Zoey/Zoeh → Zoe (but "and" never becomes "Ana").
+  const trimmed = word.replace(/(y|h)$/, '');
+  if (trimmed !== word && phonetic(trimmed) === phonetic(name)) return true;
   if (name.length < 4) return false;
-  return editDistance(phonetic(word), phonetic(name)) <= (name.length >= 6 ? 2 : 1);
+  // Tolerance is measured after respelling ("sophia" → "sofia"): 1 change for short names, 2 for long ones,
+  // so "Zoey" (→ "soei") is never mistaken for Sophia.
+  const target = phonetic(name);
+  return editDistance(phonetic(word), target) <= (target.length >= 7 ? 2 : 1);
 }
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

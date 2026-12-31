@@ -99,3 +99,19 @@ describe('interpret: dictated name spellings', () => {
     expect(interpret('Anna made her bed', two, items)).toMatchObject({ kind: 'add', childIds: [3] });
   });
 });
+
+describe('interpret: the real family (Sophia and Zoe)', () => {
+  const real = [
+    { id: 1, name: 'Sophia' },
+    { id: 2, name: 'Zoe' },
+  ];
+  it('matches dictated spellings', () => {
+    for (const [said, id] of [['Sofia made her bed', 1], ['Sophia made her bed', 1], ['Zoe made her bed', 2], ['Zoey made her bed', 2], ['Zoë made her bed', 2]] as const) {
+      expect(interpret(said, real, items)).toMatchObject({ kind: 'add', childIds: [id] });
+    }
+    expect(interpret('Sophia and Zoey read a book', real, items)).toMatchObject({ childIds: [1, 2] });
+  });
+  it('"and" does not match a short name', () => {
+    expect(interpret('Sophia and dad made bed', [{ id: 1, name: 'Sophia' }, { id: 5, name: 'Ana' }], items)).toMatchObject({ childIds: [1] });
+  });
+});

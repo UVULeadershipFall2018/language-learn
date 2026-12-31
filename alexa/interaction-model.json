@@ -1,0 +1,35 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "family money",
+      "intents": [
+        {
+          "name": "AddIntent",
+          "slots": [{ "name": "query", "type": "AMAZON.SearchQuery" }],
+          "samples": ["that {query}", "record {query}", "to record {query}", "add {query}", "to add {query}", "log {query}", "to log {query}"]
+        },
+        {
+          "name": "DeductIntent",
+          "slots": [{ "name": "query", "type": "AMAZON.SearchQuery" }],
+          "samples": ["minus {query}", "subtract {query}", "to subtract {query}", "deduct {query}", "to deduct {query}", "take away {query}", "to take away {query}"]
+        },
+        {
+          "name": "BalanceIntent",
+          "slots": [{ "name": "query", "type": "AMAZON.SearchQuery" }],
+          "samples": ["how much {query}", "the balance", "for the balance", "for the balances", "how much money everyone has"]
+        },
+        {
+          "name": "UndoIntent",
+          "slots": [],
+          "samples": ["undo", "to undo", "undo that", "to undo that", "undo the last one", "to undo the last one"]
+        },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] }
+      ],
+      "types": []
+    }
+  }
+}
