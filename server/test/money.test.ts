@@ -139,3 +139,26 @@ describe('money list', () => {
     expect(money.balanceCents).toBe(200);
   });
 });
+
+describe('backdated money', () => {
+  it('stores the chosen date and sorts history by it', async () => {
+    const { a } = await family();
+    const post = (body: object) => call('POST', `/api/children/${a}/money`, body);
+    await post({ amountCents: 100, note: 'Today' });
+    const old = await post({ amountCents: 200, note: 'Last week', occurredAt: '2026-01-05T19:00:00.000Z' });
+    expect(old.statusCode).toBe(201);
+    expect(old.json().transaction.createdAt).toBe('2026-01-05T19:00:00.000Z');
+    const money = (await call('GET', `/api/children/${a}/money`)).json();
+    expect(money.transactions.map((t: { note: string }) => t.note)).toEqual(['Today', 'Last week']);
+    expect(money.balanceCents).toBe(300);
+  });
+
+  it('rejects bad or future dates', async () => {
+    const { a } = await family();
+    const post = (occurredAt: string) => call('POST', `/api/children/${a}/money`, { amountCents: 100, note: 'x', occurredAt });
+    expect((await post('yesterday')).statusCode).toBe(400);
+    expect((await post('2026-13-45T12:00:00Z')).statusCode).toBe(400);
+    expect((await post(new Date(Date.now() + 5 * 864e5).toISOString())).statusCode).toBe(400);
+    expect((await post('1999-12-31T12:00:00Z')).statusCode).toBe(400);
+  });
+});

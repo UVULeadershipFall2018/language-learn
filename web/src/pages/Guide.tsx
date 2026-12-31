@@ -247,8 +247,9 @@ export default function Guide() {
             pick an item from the <strong>money list</strong> (e.g. "Make bed +$1.00", "Ice cream −$3.00") and tap{' '}
             <strong>Record</strong>, or choose <strong>Other…</strong> to type an amount and note, then{' '}
             <strong>＋ Add</strong> or <strong>− Deduct</strong>. Manage the list in the <strong>💰 Money list</strong>{' '}
-            section (add, edit, reorder with ▲▼, delete); changing it never alters past entries. Balances can go below
-            zero. The history shows every entry with its date; 🗑️ removes a mistake. Her total
+            section (add, edit, reorder with ▲▼, delete); changing it never alters past entries. To record money for an
+            earlier day, change the <strong>Date</strong> first (it stays on that day until you tap ↺ Today). Balances
+            can go below zero. The history shows every entry with its date; 🗑️ removes a mistake. Her total
             appears under her picture on the start screen and on her home screen. Only a parent (with the PIN) can change it.
           </li>
           <li>

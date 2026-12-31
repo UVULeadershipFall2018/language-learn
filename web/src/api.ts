@@ -103,8 +103,12 @@ export const api = {
   deleteChild: (id: number) => request('DELETE', `/api/children/${id}`),
   progress: (id: number) => request<Progress>('GET', `/api/children/${id}/progress`),
   money: (id: number) => request<{ balanceCents: number; transactions: MoneyTx[] }>('GET', `/api/children/${id}/money`),
-  addMoney: (id: number, amountCents: number, note: string) =>
-    request<{ transaction: MoneyTx; balanceCents: number }>('POST', `/api/children/${id}/money`, { amountCents, note }),
+  addMoney: (id: number, amountCents: number, note: string, occurredAt?: string) =>
+    request<{ transaction: MoneyTx; balanceCents: number }>('POST', `/api/children/${id}/money`, {
+      amountCents,
+      note,
+      ...(occurredAt ? { occurredAt } : {}),
+    }),
   moneyItems: () => request<MoneyItem[]>('GET', '/api/money-items'),
   addMoneyItem: (name: string, amountCents: number) => request<MoneyItem>('POST', '/api/money-items', { name, amountCents }),
   updateMoneyItem: (itemId: number, patch: { name?: string; amountCents?: number }) =>

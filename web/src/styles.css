@@ -306,6 +306,8 @@ mark { background: var(--primary); border-radius: 8px; padding: 0 4px; color: in
 .avatar-card .money-chip { margin: 4px 0 0; font-size: 1.3rem; }
 .money-panel { width: 100%; display: flex; flex-direction: column; gap: 10px; padding: 10px 0; }
 .money-balance { font-size: 1.3rem; }
+.money-date { flex-direction: row; align-items: center; gap: 10px; font-weight: 700; }
+.money-date input { padding: 8px 12px; font-size: 1.05rem; }
 .money-form { display: flex; flex-direction: column; gap: 8px; }
 .money-add { color: #1b7a43; }
 .money-deduct { color: var(--danger); }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, type Activity, type AuthStatus, type Child, type MoneyItem, type MoneyTx, type Progress } from '../api';
 import { AVATARS } from '../config';
-import { formatMoney, parseAmount, signedMoney } from '../money';
+import { formatMoney, localDateToIso, parseAmount, signedMoney, todayLocal } from '../money';
 import { configureServerTts, DEVICE_VOICE, previewVoice, voiceAvailable } from '../speech';
 
 const ACTIVITY_LABELS: Record<Activity, string> = {
@@ -150,6 +150,12 @@ function MoneyPanel({ childId, items, onChanged }: { childId: number; items: Mon
   const [choice, setChoice] = useState('');
   const chosen = items.find((i) => String(i.id) === choice) ?? null;
   const showOther = choice === OTHER || items.length === 0;
+  // Defaults to today; pick an earlier day to record money for a previous day. Kept between entries
+  // so several things from the same day can be recorded in a row.
+  const today = todayLocal();
+  const [date, setDate] = useState(today);
+  /** undefined = today (server timestamps it now, keeping exact order); else local noon of the chosen day. */
+  const occurredAt = (): string | undefined | null => (date === today ? undefined : localDateToIso(date));
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -167,10 +173,12 @@ function MoneyPanel({ childId, items, onChanged }: { childId: number; items: Mon
     const cents = parseAmount(amount);
     if (cents === null) return setError('Enter an amount like 5 or 2.50.');
     if (!note.trim()) return setError('Add a note (what is it for?).');
+    const when = occurredAt();
+    if (when === null || date > today) return setError('Pick a date that is today or earlier.');
     setBusy(true);
     setError('');
     try {
-      await api.addMoney(childId, sign * cents, note.trim());
+      await api.addMoney(childId, sign * cents, note.trim(), when);
       setAmount('');
       setNote('');
       load();
@@ -183,11 +191,13 @@ function MoneyPanel({ childId, items, onChanged }: { childId: number; items: Mon
   }
 
   async function recordItem(item: MoneyItem) {
+    const when = occurredAt();
+    if (when === null || date > today) return setError('Pick a date that is today or earlier.');
     setBusy(true);
     setError('');
     try {
       // The entry stores its own copy of the name and amount, so later list edits don't rewrite history.
-      await api.addMoney(childId, item.amountCents, item.name);
+      await api.addMoney(childId, item.amountCents, item.name, when);
       setChoice('');
       load();
       onChanged();
@@ -217,6 +227,15 @@ function MoneyPanel({ childId, items, onChanged }: { childId: number; items: Mon
           {data ? formatMoney(data.balanceCents) : '…'}
         </strong>
       </div>
+      <label className="money-date">
+        Date
+        <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} />
+        {date !== today && (
+          <button type="button" className="link-btn" onClick={() => setDate(today)}>
+            ↺ Today
+          </button>
+        )}
+      </label>
       {items.length > 0 && (
         <div className="money-form">
           <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Choose from the money list">

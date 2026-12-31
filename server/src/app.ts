@@ -414,7 +414,19 @@ export async function buildApp(opts: AppOptions) {
     },
   );
 
-  app.post<{ Params: { id: number }; Body: { amountCents: number; note: string } }>(
+  /**
+   * Optional backdating: the client sends the chosen day as a full ISO time (local noon), because only the
+   * device knows its timezone. Not in the future (36h slack for timezones) and not absurdly old.
+   */
+  const parseOccurredAt = (v: string | undefined): string | null | undefined => {
+    if (v === undefined) return undefined;
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(v)) return null;
+    const t = Date.parse(v);
+    if (Number.isNaN(t) || t > Date.now() + 36 * 3600e3 || t < Date.parse('2000-01-01T00:00:00Z')) return null;
+    return new Date(t).toISOString();
+  };
+
+  app.post<{ Params: { id: number }; Body: { amountCents: number; note: string; occurredAt?: string } }>(
     '/api/children/:id/money',
     {
       preHandler: requireParent,
@@ -427,6 +439,7 @@ export async function buildApp(opts: AppOptions) {
           properties: {
             amountCents: { type: 'integer', minimum: -MAX_CENTS, maximum: MAX_CENTS },
             note: { type: 'string', maxLength: 200 },
+            occurredAt: { type: 'string', maxLength: 40 },
           },
         },
       },
@@ -436,9 +449,15 @@ export async function buildApp(opts: AppOptions) {
       const note = req.body.note.trim();
       if (req.body.amountCents === 0) return reply.code(400).send({ error: 'invalid_amount' });
       if (!note) return reply.code(400).send({ error: 'note_required' });
-      const info = db
-        .prepare('INSERT INTO money_transactions (child_id, amount_cents, note) VALUES (?, ?, ?)')
-        .run(req.params.id, req.body.amountCents, note);
+      const occurredAt = parseOccurredAt(req.body.occurredAt);
+      if (occurredAt === null) return reply.code(400).send({ error: 'invalid_date' });
+      const info = occurredAt
+        ? db
+            .prepare('INSERT INTO money_transactions (child_id, amount_cents, note, created_at) VALUES (?, ?, ?, ?)')
+            .run(req.params.id, req.body.amountCents, note, occurredAt)
+        : db
+            .prepare('INSERT INTO money_transactions (child_id, amount_cents, note) VALUES (?, ?, ?)')
+            .run(req.params.id, req.body.amountCents, note);
       const row = db
         .prepare('SELECT id, amount_cents, note, created_at FROM money_transactions WHERE id = ?')
         .get(Number(info.lastInsertRowid)) as MoneyRow;
