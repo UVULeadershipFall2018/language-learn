@@ -82,6 +82,16 @@ const migrations: string[] = [
   );
   CREATE INDEX money_child_created ON money_transactions(child_id, created_at);
   `,
+  // 6: family-wide list of things that pay (+) or cost (−), picked when recording money
+  `
+  CREATE TABLE money_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  `,
 ];
 
 export function openDb(path: string): DB {

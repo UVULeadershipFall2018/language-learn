@@ -466,6 +466,100 @@ export async function buildApp(opts: AppOptions) {
     },
   );
 
+  // ---- money list (things that pay or cost) ----
+  interface ItemRow {
+    id: number;
+    name: string;
+    amount_cents: number;
+    sort_order: number;
+  }
+  const toItem = (r: ItemRow) => ({ id: r.id, name: r.name, amountCents: r.amount_cents, sortOrder: r.sort_order });
+  const listItems = () =>
+    (db.prepare('SELECT id, name, amount_cents, sort_order FROM money_items ORDER BY sort_order, id').all() as ItemRow[]).map(toItem);
+  const itemBody = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      name: { type: 'string', maxLength: 60 },
+      amountCents: { type: 'integer', minimum: -MAX_CENTS, maximum: MAX_CENTS },
+    },
+  } as const;
+  const itemParams = {
+    type: 'object',
+    required: ['itemId'],
+    properties: { itemId: { type: 'integer', minimum: 1 } },
+  } as const;
+
+  app.get('/api/money-items', { preHandler: requireLogin }, async () => listItems());
+
+  app.post<{ Body: { name: string; amountCents: number } }>(
+    '/api/money-items',
+    { preHandler: requireParent, schema: { body: { ...itemBody, required: ['name', 'amountCents'] } } },
+    async (req, reply) => {
+      const name = req.body.name.trim();
+      if (!name) return reply.code(400).send({ error: 'name_required' });
+      if (req.body.amountCents === 0) return reply.code(400).send({ error: 'invalid_amount' });
+      const next = (db.prepare('SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM money_items').get() as { n: number }).n;
+      const info = db
+        .prepare('INSERT INTO money_items (name, amount_cents, sort_order) VALUES (?, ?, ?)')
+        .run(name, req.body.amountCents, next);
+      const row = db.prepare('SELECT id, name, amount_cents, sort_order FROM money_items WHERE id = ?').get(Number(info.lastInsertRowid)) as ItemRow;
+      return reply.code(201).send(toItem(row));
+    },
+  );
+
+  app.patch<{ Params: { itemId: number }; Body: { name?: string; amountCents?: number } }>(
+    '/api/money-items/:itemId',
+    { preHandler: requireParent, schema: { params: itemParams, body: itemBody } },
+    async (req, reply) => {
+      const row = db.prepare('SELECT id, name, amount_cents, sort_order FROM money_items WHERE id = ?').get(req.params.itemId) as
+        | ItemRow
+        | undefined;
+      if (!row) return reply.code(404).send({ error: 'not_found' });
+      const name = req.body.name === undefined ? row.name : req.body.name.trim();
+      const amount = req.body.amountCents ?? row.amount_cents;
+      if (!name) return reply.code(400).send({ error: 'name_required' });
+      if (amount === 0) return reply.code(400).send({ error: 'invalid_amount' });
+      db.prepare('UPDATE money_items SET name = ?, amount_cents = ? WHERE id = ?').run(name, amount, row.id);
+      return toItem({ ...row, name, amount_cents: amount });
+    },
+  );
+
+  app.delete<{ Params: { itemId: number } }>(
+    '/api/money-items/:itemId',
+    { preHandler: requireParent, schema: { params: itemParams } },
+    async (req, reply) => {
+      // Past transactions keep their own copy of the name and amount, so history is unaffected.
+      const info = db.prepare('DELETE FROM money_items WHERE id = ?').run(req.params.itemId);
+      if (!info.changes) return reply.code(404).send({ error: 'not_found' });
+      return { ok: true };
+    },
+  );
+
+  app.put<{ Body: { ids: number[] } }>(
+    '/api/money-items/order',
+    {
+      preHandler: requireParent,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['ids'],
+          additionalProperties: false,
+          properties: { ids: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: 500 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const existing = listItems().map((i) => i.id);
+      const ids = req.body.ids;
+      const same = ids.length === existing.length && new Set(ids).size === ids.length && ids.every((id) => existing.includes(id));
+      if (!same) return reply.code(400).send({ error: 'invalid_order' });
+      const set = db.prepare('UPDATE money_items SET sort_order = ? WHERE id = ?');
+      db.transaction(() => ids.forEach((id, i) => set.run(i + 1, id)))();
+      return listItems();
+    },
+  );
+
   // ---- levels ----
   app.get<{ Params: { id: number } }>(
     '/api/children/:id/levels',

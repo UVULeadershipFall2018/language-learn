@@ -92,3 +92,50 @@ describe('money', () => {
     expect((await call('GET', `/api/children/${a}/money`)).statusCode).toBe(404);
   });
 });
+
+describe('money list', () => {
+  it('parents manage a list of things that pay or cost; everyone logged in can read it', async () => {
+    await family();
+    const add = (name: string, amountCents: number) => call('POST', '/api/money-items', { name, amountCents });
+    const bed = (await add(' Make bed ', 100)).json();
+    expect(bed).toMatchObject({ name: 'Make bed', amountCents: 100, sortOrder: 1 });
+    const ice = (await add('Ice cream', -300)).json();
+    expect(ice.sortOrder).toBe(2);
+    expect((await add('', 100)).statusCode).toBe(400);
+    expect((await add('Zero', 0)).statusCode).toBe(400);
+
+    const list = (await call('GET', '/api/money-items')).json();
+    expect(list.map((i: { name: string }) => i.name)).toEqual(['Make bed', 'Ice cream']);
+
+    const edited = await app.inject({ method: 'PATCH', url: `/api/money-items/${bed.id}`, payload: { amountCents: 150 }, headers: { cookie } });
+    expect(edited.json()).toMatchObject({ name: 'Make bed', amountCents: 150 });
+
+    const reordered = await app.inject({ method: 'PUT', url: '/api/money-items/order', payload: { ids: [ice.id, bed.id] }, headers: { cookie } });
+    expect(reordered.json().map((i: { name: string }) => i.name)).toEqual(['Ice cream', 'Make bed']);
+    const bad = await app.inject({ method: 'PUT', url: '/api/money-items/order', payload: { ids: [ice.id] }, headers: { cookie } });
+    expect(bad.statusCode).toBe(400);
+
+    expect((await call('DELETE', `/api/money-items/${ice.id}`)).statusCode).toBe(200);
+    expect((await call('DELETE', `/api/money-items/${ice.id}`)).statusCode).toBe(404);
+  });
+
+  it('changing the list requires the parent PIN', async () => {
+    await family();
+    const item = (await call('POST', '/api/money-items', { name: 'Dishes', amountCents: 200 })).json();
+    await call('POST', '/api/parent/lock');
+    expect((await call('POST', '/api/money-items', { name: 'X', amountCents: 1 })).statusCode).toBe(403);
+    expect((await call('DELETE', `/api/money-items/${item.id}`)).statusCode).toBe(403);
+    expect((await call('GET', '/api/money-items')).statusCode).toBe(200);
+  });
+
+  it('history keeps its own copy when an item is renamed or deleted', async () => {
+    const { a } = await family();
+    const item = (await call('POST', '/api/money-items', { name: 'Dishes', amountCents: 200 })).json();
+    await call('POST', `/api/children/${a}/money`, { amountCents: item.amountCents, note: item.name });
+    await app.inject({ method: 'PATCH', url: `/api/money-items/${item.id}`, payload: { name: 'Wash dishes', amountCents: 500 }, headers: { cookie } });
+    await call('DELETE', `/api/money-items/${item.id}`);
+    const money = (await call('GET', `/api/children/${a}/money`)).json();
+    expect(money.transactions[0]).toMatchObject({ note: 'Dishes', amountCents: 200 });
+    expect(money.balanceCents).toBe(200);
+  });
+});

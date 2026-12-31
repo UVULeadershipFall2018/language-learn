@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, ApiError, type Activity, type AuthStatus, type Child, type MoneyTx, type Progress } from '../api';
+import { api, ApiError, type Activity, type AuthStatus, type Child, type MoneyItem, type MoneyTx, type Progress } from '../api';
 import { AVATARS } from '../config';
-import { formatMoney, parseAmount } from '../money';
+import { formatMoney, parseAmount, signedMoney } from '../money';
 import { configureServerTts, DEVICE_VOICE, previewVoice, voiceAvailable } from '../speech';
 
 const ACTIVITY_LABELS: Record<Activity, string> = {
@@ -142,8 +142,14 @@ const LEVELED: { activity: Activity; heading: string; unit: string; correct: str
   { activity: 'gender', heading: 'Word rain level (Chuva de Palavras)', unit: 'correct answers', correct: 'Correct' },
 ];
 
-function MoneyPanel({ childId, onChanged }: { childId: number; onChanged: () => void }) {
+const OTHER = 'other';
+
+function MoneyPanel({ childId, items, onChanged }: { childId: number; items: MoneyItem[]; onChanged: () => void }) {
   const [data, setData] = useState<{ balanceCents: number; transactions: MoneyTx[] } | null>(null);
+  // '' = nothing chosen yet, an item id, or OTHER for a one-off typed entry.
+  const [choice, setChoice] = useState('');
+  const chosen = items.find((i) => String(i.id) === choice) ?? null;
+  const showOther = choice === OTHER || items.length === 0;
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -176,6 +182,22 @@ function MoneyPanel({ childId, onChanged }: { childId: number; onChanged: () => 
     }
   }
 
+  async function recordItem(item: MoneyItem) {
+    setBusy(true);
+    setError('');
+    try {
+      // The entry stores its own copy of the name and amount, so later list edits don't rewrite history.
+      await api.addMoney(childId, item.amountCents, item.name);
+      setChoice('');
+      load();
+      onChanged();
+    } catch (err) {
+      fail(err, 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(tx: MoneyTx) {
     if (!confirm(`Delete "${tx.note}" (${formatMoney(tx.amountCents)})?`)) return;
     try {
@@ -195,6 +217,30 @@ function MoneyPanel({ childId, onChanged }: { childId: number; onChanged: () => 
           {data ? formatMoney(data.balanceCents) : '…'}
         </strong>
       </div>
+      {items.length > 0 && (
+        <div className="money-form">
+          <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Choose from the money list">
+            <option value="">Choose from the list…</option>
+            {items.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.name} ({signedMoney(i.amountCents)})
+              </option>
+            ))}
+            <option value={OTHER}>Other… (type amount and note)</option>
+          </select>
+          {chosen && (
+            <button
+              type="button"
+              className={`btn ${chosen.amountCents > 0 ? 'money-add' : 'money-deduct'}`}
+              disabled={busy}
+              onClick={() => recordItem(chosen)}
+            >
+              {chosen.amountCents > 0 ? '＋' : '−'} Record {chosen.name} ({signedMoney(chosen.amountCents)})
+            </button>
+          )}
+        </div>
+      )}
+      {showOther && (
       <form
         className="money-form"
         onSubmit={(e) => {
@@ -209,6 +255,7 @@ function MoneyPanel({ childId, onChanged }: { childId: number; onChanged: () => 
           <button type="button" className="btn small money-deduct" disabled={busy} onClick={() => submit(-1)}>− Deduct</button>
         </div>
       </form>
+      )}
       {error && <p className="error">{error}</p>}
       {data && data.transactions.length === 0 && <p className="muted">No entries yet.</p>}
       {data && data.transactions.length > 0 && (
@@ -236,6 +283,144 @@ function MoneyPanel({ childId, onChanged }: { childId: number; onChanged: () => 
         </div>
       )}
     </div>
+  );
+}
+
+/** Family-wide list of things that pay (+) or cost (−), picked when recording money. */
+function MoneyListEditor({ items, onChanged }: { items: MoneyItem[]; onChanged: () => void }) {
+  const [name, setName] = useState('');
+  const [amount, setAmount] = useState('');
+  const [pays, setPays] = useState(true);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [error, setError] = useState('');
+
+  const fail = (err: unknown, fallback: string) =>
+    setError(err instanceof ApiError && err.status === 403 ? 'Unlock the parent area again.' : fallback);
+
+  async function run(fn: () => Promise<unknown>, fallback: string) {
+    setError('');
+    try {
+      await fn();
+      onChanged();
+      return true;
+    } catch (err) {
+      fail(err, fallback);
+      return false;
+    }
+  }
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const cents = parseAmount(amount);
+    if (!name.trim()) return setError('Enter a name.');
+    if (cents === null) return setError('Enter an amount like 1 or 2.50.');
+    if (await run(() => api.addMoneyItem(name.trim(), pays ? cents : -cents), 'Could not add.')) {
+      setName('');
+      setAmount('');
+    }
+  }
+
+  function move(index: number, delta: number) {
+    const ids = items.map((i) => i.id);
+    const j = index + delta;
+    if (j < 0 || j >= ids.length) return;
+    [ids[index], ids[j]] = [ids[j], ids[index]];
+    run(() => api.orderMoneyItems(ids), 'Could not reorder.');
+  }
+
+  return (
+    <section className="card">
+      <h2>💰 Money list</h2>
+      <p className="muted">
+        Things the girls earn money for (＋) or spend it on (−). Pick them when recording money; editing the list never
+        changes past entries.
+      </p>
+      {items.length === 0 && <p className="muted">No items yet. Add the first one below.</p>}
+      <ul className="money-items">
+        {items.map((item, index) => (
+          <li key={item.id} className="money-item">
+            {editing === item.id ? (
+              <MoneyItemEditor
+                item={item}
+                onCancel={() => setEditing(null)}
+                onSave={async (patch) => {
+                  if (await run(() => api.updateMoneyItem(item.id, patch), 'Could not save.')) setEditing(null);
+                }}
+                onError={setError}
+              />
+            ) : (
+              <>
+                <span className="money-item-name">{item.name}</span>
+                <span className={item.amountCents > 0 ? 'positive' : 'negative'}>{signedMoney(item.amountCents)}</span>
+                <span className="money-item-actions">
+                  <button className="link-btn" aria-label="Move up" disabled={index === 0} onClick={() => move(index, -1)}>▲</button>
+                  <button className="link-btn" aria-label="Move down" disabled={index === items.length - 1} onClick={() => move(index, 1)}>▼</button>
+                  <button className="btn small" onClick={() => setEditing(item.id)}>Edit</button>
+                  <button
+                    className="btn small danger"
+                    onClick={() => {
+                      if (confirm(`Remove "${item.name}" from the list? Past entries stay in the history.`)) {
+                        run(() => api.deleteMoneyItem(item.id), 'Could not delete.');
+                      }
+                    }}
+                  >
+                    Delete
+                  </button>
+                </span>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <h3>Add to the list</h3>
+      <form className="money-form" onSubmit={add}>
+        <input placeholder="Name (e.g. Make bed, Read a book, Ice cream)" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+        <input inputMode="decimal" placeholder="Amount (e.g. 1 or 2.50)" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <div className="row">
+          <button type="button" className={pays ? 'chip active money-add' : 'chip'} onClick={() => setPays(true)}>＋ Pays</button>
+          <button type="button" className={!pays ? 'chip active money-deduct' : 'chip'} onClick={() => setPays(false)}>− Costs</button>
+          <button type="submit" className="btn small primary">Add item</button>
+        </div>
+      </form>
+      {error && <p className="error">{error}</p>}
+    </section>
+  );
+}
+
+function MoneyItemEditor({
+  item,
+  onSave,
+  onCancel,
+  onError,
+}: {
+  item: MoneyItem;
+  onSave: (patch: { name: string; amountCents: number }) => void;
+  onCancel: () => void;
+  onError: (msg: string) => void;
+}) {
+  const [name, setName] = useState(item.name);
+  const [amount, setAmount] = useState((Math.abs(item.amountCents) / 100).toFixed(2));
+  const [pays, setPays] = useState(item.amountCents > 0);
+  return (
+    <form
+      className="money-form money-item-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const cents = parseAmount(amount);
+        if (!name.trim()) return onError('Enter a name.');
+        if (cents === null) return onError('Enter an amount like 1 or 2.50.');
+        onSave({ name: name.trim(), amountCents: pays ? cents : -cents });
+      }}
+    >
+      <input maxLength={60} value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" />
+      <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Amount" />
+      <div className="row">
+        <button type="button" className={pays ? 'chip active money-add' : 'chip'} onClick={() => setPays(true)}>＋ Pays</button>
+        <button type="button" className={!pays ? 'chip active money-deduct' : 'chip'} onClick={() => setPays(false)}>− Costs</button>
+        <button type="submit" className="btn small primary">Save</button>
+        <button type="button" className="btn small" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
   );
 }
 
@@ -353,6 +538,10 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
   const [editing, setEditing] = useState<number | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const [moneyOpen, setMoneyOpen] = useState<number | null>(null);
+  const [moneyItems, setMoneyItems] = useState<MoneyItem[]>([]);
+  const loadItems = useCallback(() => {
+    api.moneyItems().then(setMoneyItems).catch(() => {});
+  }, []);
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const navigate = useNavigate();
 
@@ -361,7 +550,10 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
     setStatus(s);
     configureServerTts(s.tts, s.voice);
     setUnlocked(s.parentUnlocked);
-    if (s.parentUnlocked) setChildren(await api.children());
+    if (s.parentUnlocked) {
+      setChildren(await api.children());
+      loadItems();
+    }
   }, []);
 
   useEffect(() => {
@@ -431,7 +623,9 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
                         Delete
                       </button>
                     </div>
-                    {moneyOpen === c.id && <MoneyPanel childId={c.id} onChanged={() => load().catch(() => {})} />}
+                    {moneyOpen === c.id && (
+                      <MoneyPanel childId={c.id} items={moneyItems} onChanged={() => load().catch(() => {})} />
+                    )}
                     {viewing === c.id && <ProgressView childId={c.id} />}
                   </>
                 )}
@@ -440,6 +634,7 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
             <h3>Add a child</h3>
             <ChildEditor onSave={(name, avatar) => guard(() => api.addChild(name, avatar))} />
           </section>
+          <MoneyListEditor items={moneyItems} onChanged={loadItems} />
           {status && <VoicePicker status={status} onChanged={(voice) => guard(() => api.setVoice(voice))} />}
           <div className="row">
             <button className="btn" onClick={() => api.lock().then(() => navigate('/'))}>🔒 Lock & back to kids</button>

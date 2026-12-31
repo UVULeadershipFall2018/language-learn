@@ -14,3 +14,6 @@ export function parseAmount(input: string): number | null {
   const cents = Number(whole || '0') * 100 + Number(frac.padEnd(2, '0'));
   return cents > 0 && Number.isSafeInteger(cents) ? cents : null;
 }
+
+/** 100 → "+$1.00", -300 → "-$3.00" (always shows the sign). */
+export const signedMoney = (cents: number) => (cents > 0 ? '+' : '') + formatMoney(cents);

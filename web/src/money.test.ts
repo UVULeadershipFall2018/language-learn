@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney, parseAmount } from './money';
+import { formatMoney, parseAmount, signedMoney } from './money';
 
 describe('formatMoney', () => {
   it('formats cents as dollars', () => {
@@ -22,5 +22,12 @@ describe('parseAmount', () => {
   });
   it('rejects bad input', () => {
     for (const bad of ['', '0', '0.00', '-5', 'abc', '12.345', '1.2.3', '$', '.']) expect(parseAmount(bad)).toBeNull();
+  });
+});
+
+describe('signedMoney', () => {
+  it('always shows the sign', () => {
+    expect(signedMoney(100)).toBe('+$1.00');
+    expect(signedMoney(-300)).toBe('-$3.00');
   });
 });

@@ -314,6 +314,14 @@ mark { background: var(--primary); border-radius: 8px; padding: 0 4px; color: in
 .money-table .num { text-align: right; white-space: nowrap; }
 .money-table .positive { color: #1b7a43; }
 .link-btn { background: none; border: none; font-size: 1.1rem; padding: 4px; }
+.link-btn:disabled { opacity: 0.25; }
+.money-form select { padding: 12px 14px; border-radius: 12px; border: 2px solid #d6d3c4; background: #fff; font-size: 1.1rem; font-family: inherit; }
+.money-items { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
+.money-item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-bottom: 1px solid #eee; }
+.money-item-name { flex: 1; font-weight: 700; font-size: 1.1rem; }
+.money-item-actions { display: flex; gap: 6px; align-items: center; }
+.money-item-edit { width: 100%; }
+.positive { color: #1b7a43; }
 
 /* animations */
 .pop-in { animation: pop 320ms ease-out both; }

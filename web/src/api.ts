@@ -9,6 +9,14 @@ export interface Child {
   balanceCents?: number;
 }
 
+/** A family-wide entry in the money list: positive pays, negative costs. */
+export interface MoneyItem {
+  id: number;
+  name: string;
+  amountCents: number;
+  sortOrder: number;
+}
+
 export interface MoneyTx {
   id: number;
   amountCents: number;
@@ -97,6 +105,12 @@ export const api = {
   money: (id: number) => request<{ balanceCents: number; transactions: MoneyTx[] }>('GET', `/api/children/${id}/money`),
   addMoney: (id: number, amountCents: number, note: string) =>
     request<{ transaction: MoneyTx; balanceCents: number }>('POST', `/api/children/${id}/money`, { amountCents, note }),
+  moneyItems: () => request<MoneyItem[]>('GET', '/api/money-items'),
+  addMoneyItem: (name: string, amountCents: number) => request<MoneyItem>('POST', '/api/money-items', { name, amountCents }),
+  updateMoneyItem: (itemId: number, patch: { name?: string; amountCents?: number }) =>
+    request<MoneyItem>('PATCH', `/api/money-items/${itemId}`, patch),
+  deleteMoneyItem: (itemId: number) => request<{ ok: true }>('DELETE', `/api/money-items/${itemId}`),
+  orderMoneyItems: (ids: number[]) => request<MoneyItem[]>('PUT', '/api/money-items/order', { ids }),
   deleteMoney: (id: number, txId: number) =>
     request<{ ok: true; balanceCents: number }>('DELETE', `/api/children/${id}/money/${txId}`),
   levels: (id: number) => request<Record<string, LevelState>>('GET', `/api/children/${id}/levels`),
