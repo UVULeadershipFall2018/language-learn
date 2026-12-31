@@ -254,6 +254,13 @@ export default function Guide() {
             appears under her picture on the start screen and on her home screen. Only a parent (with the PIN) can change it.
           </li>
           <li>
+            <strong>📱 Phones &amp; voice:</strong> record money by talking to your phone. In{' '}
+            <strong>Phones &amp; voice</strong>, tap <em>Connect a phone</em>, then follow the iPhone (Siri Shortcut) or
+            Android (HTTP Shortcuts app) steps shown — the key appears only once. Then say things like “Sofia made her
+            bed”, “Luiza minus 3 dollars ice cream”, “both girls read a book”, “how much does Sofia have?” or “undo” (last
+            10 minutes). Each phone's key can only record or check money, and <em>Revoke</em> disconnects it.
+          </li>
+          <li>
             <strong>Voice:</strong> preview with ▶️ and pick from Camila, Carolina, Leo, Vitória, Thiago, or the device's own
             voice. The choice applies on every device.
           </li>

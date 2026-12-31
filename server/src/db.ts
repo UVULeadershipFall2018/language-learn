@@ -92,6 +92,18 @@ const migrations: string[] = [
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   );
   `,
+  // 7: phone/voice access keys (only a SHA-256 of the key is stored) and which command made each money entry
+  `
+  CREATE TABLE device_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    last_used_at TEXT
+  );
+  ALTER TABLE money_transactions ADD COLUMN device_key_id INTEGER;
+  ALTER TABLE money_transactions ADD COLUMN voice_batch TEXT;
+  `,
 ];
 
 export function openDb(path: string): DB {

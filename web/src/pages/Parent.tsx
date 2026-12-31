@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError, type Activity, type AuthStatus, type Child, type MoneyItem, type MoneyTx, type Progress } from '../api';
 import { AVATARS } from '../config';
+import PhonesSection from './PhonesSection';
 import { formatMoney, localDateToIso, parseAmount, signedMoney, todayLocal } from '../money';
 import { configureServerTts, DEVICE_VOICE, previewVoice, voiceAvailable } from '../speech';
 
@@ -654,6 +655,7 @@ export default function Parent({ onLoggedOut }: { onLoggedOut: () => Promise<voi
             <ChildEditor onSave={(name, avatar) => guard(() => api.addChild(name, avatar))} />
           </section>
           <MoneyListEditor items={moneyItems} onChanged={loadItems} />
+          <PhonesSection />
           {status && <VoicePicker status={status} onChanged={(voice) => guard(() => api.setVoice(voice))} />}
           <div className="row">
             <button className="btn" onClick={() => api.lock().then(() => navigate('/'))}>🔒 Lock & back to kids</button>

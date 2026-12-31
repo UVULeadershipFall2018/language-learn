@@ -342,6 +342,16 @@ a.money-chip { cursor: pointer; box-shadow: var(--shadow); }
 .my-money-note { font-weight: 700; }
 .my-money-value { font-weight: 700; white-space: nowrap; }
 
+/* phones & voice */
+.setup-guide { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; padding: 14px; border-radius: 16px; background: #f6f1e2; }
+.warning { background: #fff3c4; border-radius: 12px; padding: 10px 12px; margin: 0; }
+.setup-values { display: flex; flex-direction: column; gap: 8px; }
+.copy-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.copy-field code { background: #fff; border-radius: 8px; padding: 4px 8px; word-break: break-all; font-size: 0.9rem; }
+.setup-steps { padding-left: 22px; line-height: 1.6; margin: 0; }
+.setup-steps code { background: #fff; border-radius: 6px; padding: 1px 5px; }
+.voice-answer { font-weight: 700; margin: 0; }
+
 /* animations */
 .pop-in { animation: pop 320ms ease-out both; }
 .shake { animation: shake 400ms; background: #ffe0e0; }

@@ -17,6 +17,15 @@ export interface MoneyItem {
   sortOrder: number;
 }
 
+/** A phone/voice-assistant key; `key` is only present right after creation. */
+export interface Device {
+  id: number;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  key?: string;
+}
+
 export interface MoneyTx {
   id: number;
   amountCents: number;
@@ -109,6 +118,9 @@ export const api = {
       note,
       ...(occurredAt ? { occurredAt } : {}),
     }),
+  devices: () => request<Device[]>('GET', '/api/devices'),
+  addDevice: (name: string) => request<Device & { key: string }>('POST', '/api/devices', { name }),
+  deleteDevice: (deviceId: number) => request<{ ok: true }>('DELETE', `/api/devices/${deviceId}`),
   moneyItems: () => request<MoneyItem[]>('GET', '/api/money-items'),
   addMoneyItem: (name: string, amountCents: number) => request<MoneyItem>('POST', '/api/money-items', { name, amountCents }),
   updateMoneyItem: (itemId: number, patch: { name?: string; amountCents?: number }) =>
@@ -133,4 +145,15 @@ export const api = {
 /** Fire-and-forget attempt logging: never breaks an activity. */
 export function record(a: Parameters<typeof api.recordAttempt>[0]) {
   api.recordAttempt(a).catch((e) => console.warn('Could not record attempt', e));
+}
+
+/** Calls /api/voice the way a phone shortcut does (device key, no session cookie). */
+export async function voiceCommand(key: string, text: string): Promise<{ ok: boolean; speech: string }> {
+  const res = await fetch('/api/voice', {
+    method: 'POST',
+    credentials: 'omit',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ text }),
+  });
+  return res.json().catch(() => ({ ok: false, speech: 'No answer from the server.' }));
 }

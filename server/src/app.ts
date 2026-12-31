@@ -2,11 +2,13 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import rateLimit from '@fastify/rate-limit';
+import formbody from '@fastify/formbody';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, type DB } from './db.js';
-import { hashSecret, newSessionId, verifySecret } from './crypto.js';
+import { hashSecret, newDeviceKey, newSessionId, sha256, verifySecret } from './crypto.js';
+import { interpret } from './voice.js';
 import { DEVICE_VOICE, VOICES, buildSsml, cachedTts, findVoice, normalizeTtsText, type Synthesizer } from './tts.js';
 import { LEVELED, applyResult, type LevelState } from './levels.js';
 
@@ -396,7 +398,9 @@ export async function buildApp(opts: AppOptions) {
     created_at: string;
   }
   const toTx = (r: MoneyRow) => ({ id: r.id, amountCents: r.amount_cents, note: r.note, createdAt: r.created_at });
-  const MAX_CENTS = 100_000_00; // $100,000 per entry: guards against typos like 50000 for 50.00
+  const MAX_CENTS = 100_000_00;
+  /** Spoken money: -350 → "-$3.50". */
+  const dollars = (cents: number) => (cents < 0 ? '-' : '') + '$' + (Math.abs(cents) / 100).toFixed(2); // $100,000 per entry: guards against typos like 50000 for 50.00
 
   app.get<{ Params: { id: number } }>(
     '/api/children/:id/money',
@@ -578,6 +582,117 @@ export async function buildApp(opts: AppOptions) {
       return listItems();
     },
   );
+
+  // ---- phones & voice assistants (Siri Shortcuts, Android HTTP Shortcuts, Alexa) ----
+  interface DeviceRow {
+    id: number;
+    name: string;
+    created_at: string;
+    last_used_at: string | null;
+  }
+  const toDevice = (r: DeviceRow) => ({ id: r.id, name: r.name, createdAt: r.created_at, lastUsedAt: r.last_used_at });
+
+  app.get('/api/devices', { preHandler: requireParent }, async () =>
+    (db.prepare('SELECT id, name, created_at, last_used_at FROM device_keys ORDER BY id').all() as DeviceRow[]).map(toDevice),
+  );
+
+  app.post<{ Body: { name: string } }>(
+    '/api/devices',
+    {
+      preHandler: requireParent,
+      schema: {
+        body: { type: 'object', required: ['name'], additionalProperties: false, properties: { name: { type: 'string', maxLength: 60 } } },
+      },
+    },
+    async (req, reply) => {
+      const name = req.body.name.trim();
+      if (!name) return reply.code(400).send({ error: 'name_required' });
+      const key = newDeviceKey();
+      const info = db.prepare('INSERT INTO device_keys (name, key_hash) VALUES (?, ?)').run(name, sha256(key));
+      const row = db.prepare('SELECT id, name, created_at, last_used_at FROM device_keys WHERE id = ?').get(Number(info.lastInsertRowid)) as DeviceRow;
+      // The key is returned exactly once; only its hash is stored.
+      return reply.code(201).send({ ...toDevice(row), key });
+    },
+  );
+
+  app.delete<{ Params: { deviceId: number } }>(
+    '/api/devices/:deviceId',
+    {
+      preHandler: requireParent,
+      schema: { params: { type: 'object', required: ['deviceId'], properties: { deviceId: { type: 'integer', minimum: 1 } } } },
+    },
+    async (req, reply) => {
+      const info = db.prepare('DELETE FROM device_keys WHERE id = ?').run(req.params.deviceId);
+      if (!info.changes) return reply.code(404).send({ error: 'not_found' });
+      return { ok: true };
+    },
+  );
+
+  const UNDO_WINDOW_MS = 10 * 60e3;
+
+  /**
+   * One endpoint for every assistant: send what was said, get back a sentence to speak.
+   * Auth is a device key (Authorization: Bearer ll_...), which can only do money commands.
+   */
+  // Scoped plugin: only /api/voice accepts simple form posts (text=...), which Android's HTTP Shortcuts sends
+  // easily. Every other route stays JSON-only (cross-site forms can't send JSON).
+  await app.register(async (voiceApp) => {
+    await voiceApp.register(formbody);
+    voiceApp.post<{ Body: { text: string } }>(
+      '/api/voice',
+      {
+        config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+        schema: {
+          body: { type: 'object', required: ['text'], properties: { text: { type: 'string', maxLength: 300 } } },
+        },
+      },
+      async (req, reply) => {
+        const auth = req.headers.authorization ?? '';
+        const key = /^Bearer\s+(ll_[A-Za-z0-9_-]{20,})$/.exec(auth)?.[1];
+        const device = key
+          ? (db.prepare('SELECT id, name FROM device_keys WHERE key_hash = ?').get(sha256(key)) as { id: number; name: string } | undefined)
+          : undefined;
+        if (!device) return reply.code(401).send({ ok: false, speech: 'This phone is not connected. Create a key in the parent area.' });
+        db.prepare("UPDATE device_keys SET last_used_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(device.id);
+
+        const kids = db.prepare('SELECT id, name FROM children ORDER BY id').all() as { id: number; name: string }[];
+        const items = listItems().map((i) => ({ name: i.name, amountCents: i.amountCents }));
+        const cmd = interpret(req.body.text, kids, items);
+        const nameOf = (id: number) => kids.find((k) => k.id === id)?.name ?? 'someone';
+        const has = (id: number) => `${nameOf(id)} has ${dollars(balanceOf(id))}`;
+
+        if (cmd.kind === 'error') return { ok: false, speech: cmd.speech };
+        if (cmd.kind === 'balance') return { ok: true, speech: cmd.childIds.map(has).join('. ') + '.' };
+
+        if (cmd.kind === 'undo') {
+          const last = db
+            .prepare('SELECT voice_batch, created_at FROM money_transactions WHERE device_key_id = ? AND voice_batch IS NOT NULL ORDER BY id DESC LIMIT 1')
+            .get(device.id) as { voice_batch: string; created_at: string } | undefined;
+          if (!last || Date.now() - Date.parse(last.created_at) > UNDO_WINDOW_MS) {
+            return { ok: false, speech: 'There is nothing from this phone in the last 10 minutes to undo.' };
+          }
+          const rows = db
+            .prepare('SELECT child_id, amount_cents, note FROM money_transactions WHERE voice_batch = ?')
+            .all(last.voice_batch) as { child_id: number; amount_cents: number; note: string }[];
+          db.prepare('DELETE FROM money_transactions WHERE voice_batch = ?').run(last.voice_batch);
+          const parts = rows.map((r) => `${r.note} ${dollars(Math.abs(r.amount_cents))} for ${nameOf(r.child_id)}`);
+          return { ok: true, speech: `Undone: ${parts.join(', ')}. ` + [...new Set(rows.map((r) => r.child_id))].map(has).join('. ') + '.' };
+        }
+
+        const batch = newSessionId();
+        const insert = db.prepare(
+          'INSERT INTO money_transactions (child_id, amount_cents, note, device_key_id, voice_batch) VALUES (?, ?, ?, ?, ?)',
+        );
+        db.transaction(() => cmd.childIds.forEach((id) => insert.run(id, cmd.amountCents, cmd.note, device.id, batch)))();
+        const verb = cmd.amountCents > 0 ? 'Added' : 'Took';
+        const prep = cmd.amountCents > 0 ? 'to' : 'from';
+        const speech = cmd.childIds
+          .map((id) => `${verb} ${dollars(Math.abs(cmd.amountCents))} for ${cmd.note} ${prep} ${nameOf(id)}. ${has(id)}`)
+          .join('. ');
+        return { ok: true, speech: speech + '.' };
+      },
+    );
+  });
 
   // ---- levels ----
   app.get<{ Params: { id: number } }>(
